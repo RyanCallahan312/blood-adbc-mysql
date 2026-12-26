@@ -72,6 +72,10 @@ let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-
 while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 ```
 
+The three Blood packages `mysql_adbc`, `adbc` and [`adbc.mysql`](pkg/adbc/README.md#use-from-blood) work as Git
+dependencies. Build the C interfaces from a checkout: Blood 0.0.24 refuses `std.Unsafe` in a fetched package,
+even with FFI approval. To reuse just the Arrow C interfaces, [add them as a local workspace member](pkg/arrow_cabi/README.md#use-in-another-workspace).
+
 ## Does it work?
 
 We tested v0.3.0 on macOS arm64 against MySQL 8.0.32 and 8.4.10. Two conformance cases still fail.

@@ -44,6 +44,11 @@ Two traps for anyone writing an export:
 - An export that traps also answers 0. Bodies run in an inner export that answers 1 on success, and
   anything else becomes an error.
 
+Blood 0.0.24 permits raw pointer access in a local FFI package but refuses `std.Unsafe` in a fetched
+dependency. Approving FFI and all seven Arrow callbacks lets `blood pkg lock` finish, but `blood check`
+still refuses the dependency. Build the C interfaces as local workspace members. The protocol and
+the Blood ADBC API need no such access.
+
 ## A failure inside the driver costs one connection
 
 A trap skips cleanup. The server may keep a transaction and its locks, and closing the connection can
