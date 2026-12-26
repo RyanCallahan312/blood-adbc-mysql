@@ -1,0 +1,35 @@
+namespace adbc.mysql
+
+test "an identifier can't leave its quotes" {
+    assert quoted("a")? == "`a`"
+    assert quoted("a`; DROP TABLE b; -- ")? == "`a``; DROP TABLE b; -- `"
+    assert quoted("`a``")? == "```a`````"
+    assert (try quoted("")) is .Err(_)
+}
+
+test "options apply whatever order they are set in, and unknown ones are refused" {
+    let d = Database.new()
+    d.set(adbc.Setting { key: "adbc.mysql.tls", value: "disabled" })?
+    d.set(adbc.Setting { key: "adbc.mysql.batch_rows", value: "7" })?
+    d.set(adbc.Setting { key: "password", value: "new" })?
+    d.set(adbc.Setting { key: "uri", value: "mysql://u:old@h/db" })?
+    assert (try d.target()) is .Err(_)
+    d.init()?
+    let t = d.target()?
+    assert t.config.user == "u" && t.config.password == "new" && t.config.tls is .Disabled && t.options.batch_rows == 7
+    assert (try d.set(adbc.Setting { key: "uri", value: "mysql://u@h" })) is .Err(_)
+    for key in ["adbc.mysql.nope", "nope", "adbc.mysql.tls_cert_file"] {
+        let other = Database.new()
+        other.set(adbc.Setting { key: "uri", value: "mysql://u@h" })?
+        other.set(adbc.Setting { key: key.clone(), value: "x" })?
+        let Result.Err(e) = (try other.init()) else { fail adbc.Error.new(.Unknown, key) }
+        assert e.status is .NotImplemented
+    }
+}
+
+test "a server error keeps its number, SQLSTATE and meaning" {
+    let e = to_adbc(.Server(mysql.ServerError { code: 1146, sqlstate: "42S02" }))
+    assert e.status is .NotFound && e.vendor_code == 1146 && e.sqlstate == "42S02"
+    assert to_adbc(.Server(mysql.ServerError { code: 1064, sqlstate: "42000" })).status is .InvalidArgument
+    assert to_adbc(.Cancelled).status is .Cancelled
+}

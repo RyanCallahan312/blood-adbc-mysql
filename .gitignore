@@ -1,0 +1,7 @@
+.blood/
+build/
+.DS_Store
+__pycache__/
+.pytest_cache/
+tests/live/.cache/
+tests/live/certs/

@@ -1,0 +1,87 @@
+/// Memory shared with C.
+namespace adbc.cabi
+
+priv shareable extern service Heap {
+    fn malloc(n: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "malloc";
+    fn free(p: std.ffi.MutPtr<u8>) = "free";
+}
+
+/// Calls a `release` callback that C code supplied.
+priv shareable extern service Foreign {
+    @indirect fn release(callback: u64, object: u64);
+}
+
+priv shareable extern service Address {
+    fn of(bytes: [u8]) -> u64 = "adbc_blood_address";
+}
+
+/// Hands back the pointer a slice crosses the boundary as.
+@export("adbc_blood_address")
+pub fn address(p: u64, len: u64) -> u64 { p }
+
+/// Where `bytes` starts. The caller keeps its owner alive for as long as C may read it.
+priv fn address_of(bytes: [u8]) -> u64 needs { Address } { Address.of(bytes) }
+
+priv fn alloc(n: u64) -> u64 needs { Heap } { Heap.malloc(std.ffi.CSize.from_u64(n)).raw() }
+
+priv fn release_memory(at: u64) needs { Heap, std.Unsafe } { if at != 0 { Heap.free(std.ffi.MutPtr.from_raw<u8>(at)) } }
+
+priv fn put<T: std.Copy>(at: u64, move value: T) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<T>(at).write(move value) }
+
+priv fn get<T: std.Copy>(at: u64) -> T needs { std.Unsafe } { std.ffi.MutPtr.from_raw<T>(at).read() }
+
+/// Copies `bytes` and a NUL to `at`, and answers the address after them.
+priv fn put_text(at: u64, bytes: [u8]) -> u64 needs { std.Unsafe } {
+    let p = std.ffi.MutPtr.from_raw<u8>(at)
+    for i in 0..bytes.len() { p.write_at(i, bytes[i]) }
+    p.write_at(bytes.len(), 0u8)
+    at + bytes.len() + 1
+}
+
+/// Reads `n` bytes C owns.
+priv fn copy_in(at: u64, n: u64) -> Vec<u8> needs { std.Unsafe } {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let p = std.ffi.Ptr.from_raw<u8>(at)
+    for i in 0..n { out.push(p.read_at(i)) }
+    out
+}
+
+/// A C string, or `None` for NULL.
+priv fn text_in(at: u64) -> Option<str> needs { std.Unsafe } {
+    if at == 0 { return .None }
+    let p = std.ffi.Ptr.from_raw<u8>(at)
+    let n: u64 = 0
+    while p.read_at(n) != 0 { n += 1 }
+    .Some(std.text.from_utf8_lossy(copy_in(at, n)))
+}
+
+/// Takes what a handle C holds stands for, waiting up to `patience_ms` for another thread to put it
+/// back. A stale or foreign handle fails instead of touching memory. Every claim ends in
+/// `std.hot.box_put`.
+priv fn claim<T: std.Storable + ?Discard>(handle: u64, what: str, patience_ms: u64) -> T needs { std.sys.Clock } fails { adbc.Error } {
+    let waited: u64 = 0
+    loop {
+        match std.hot.try_box_claim<T>(handle) {
+            .Claimed { value } => return value
+            .Invalid => fail adbc.Error.new(.InvalidState, "the $what is not open")
+            .Busy => {}
+        }
+        if waited >= patience_ms * 20 { fail adbc.Error.new(.InvalidState, "the $what is in use by another thread") }
+        std.time.sleep(std.time.nanos(50_000))
+        waited += 1
+    }
+}
+
+/// Takes what a handle stands for and ends the handle, in one step, so that no other thread can
+/// take it in between. Waits like `claim`, and on failure leaves the handle as it was.
+priv fn retire<T: std.Storable + ?Discard>(handle: u64, what: str, patience_ms: u64) -> T needs { std.sys.Clock } fails { adbc.Error } {
+    loop {
+        if std.hot.try_box_into_inner<T>(handle) is .Some(value) { return value }
+        // Another thread holds it, unless it is gone, which `claim` tells apart.
+        let value: T = claim<T>(handle, what, patience_ms)?
+        std.hot.box_put(handle, move value)
+    }
+}
+
+/// How long to wait for state that is only ever held for a moment.
+priv const BRIEFLY: u64 = 2000

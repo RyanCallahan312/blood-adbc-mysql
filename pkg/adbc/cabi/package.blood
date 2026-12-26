@@ -1,0 +1,17 @@
+/// `adbc.cabi`: the ADBC 1.1.0 C ABI, for a standard driver manager. The only package here that
+/// holds `std.Unsafe`: ADBC and the Arrow C interfaces are structs C allocates and Blood fills
+/// through raw pointers, which no safe Blood type can describe. It does nothing but that crossing.
+Package {
+    name: "adbc.cabi"
+    src: "."
+    ffi: Ffi {
+        symbols: ["malloc", "free", "Adbc*", "adbc_blood_*", "@indirect"]
+    }
+    caps: [.Clock, .Fs, .Net, .Random]
+    deps: [
+        Dep { name: "adbc" }
+        Dep { name: "adbc.mysql", caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "arrow", source: .Blood, caps: [] }
+        Dep { name: "mysql", caps: [.Clock, .Fs, .Net, .Random] }
+    ]
+}

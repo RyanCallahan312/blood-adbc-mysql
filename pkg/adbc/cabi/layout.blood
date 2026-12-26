@@ -1,0 +1,58 @@
+/// The C structs of the Arrow C data and stream interfaces and of `adbc.h`. Pointers are `u64`: C
+/// may leave any of them NULL.
+namespace adbc.cabi
+
+@repr(C) @derive(Copy)
+priv struct ArrowSchema {
+    priv format: u64
+    priv name: u64
+    priv metadata: u64
+    priv flags: i64
+    priv n_children: i64
+    priv children: u64
+    priv dictionary: u64
+    priv release: u64
+    priv private_data: u64
+}
+
+@repr(C) @derive(Copy)
+priv struct ArrowArray {
+    priv length: i64
+    priv null_count: i64
+    priv offset: i64
+    priv n_buffers: i64
+    priv n_children: i64
+    priv buffers: u64
+    priv children: u64
+    priv dictionary: u64
+    priv release: u64
+    priv private_data: u64
+}
+
+@repr(C) @derive(Copy)
+priv struct ArrowArrayStream {
+    priv get_schema: u64
+    priv get_next: u64
+    priv get_last_error: u64
+    priv release: u64
+    priv private_data: u64
+}
+
+priv const SCHEMA_BYTES: u64 = 72
+priv const ARRAY_BYTES: u64 = 80
+
+/// `struct AdbcError` as ADBC 1.0.0 has it. 1.1.0 adds two pointers, there only when the caller set
+/// `vendor_code` to `EXTENDED_ERROR`.
+@repr(C) @derive(Copy)
+priv struct AdbcError {
+    priv message: u64
+    priv vendor_code: i32
+    priv sqlstate: [u8; 5]
+    priv release: u64
+}
+
+priv const EXTENDED_ERROR: i32 = std.i32.MIN
+priv const ERROR_PRIVATE_DATA: u64 = 32
+
+/// `AdbcDatabase`, `AdbcConnection` and `AdbcStatement` all start with this.
+priv fn handle_of(object: u64) -> u64 needs { std.Unsafe } { if object == 0 { 0 } else { get<u64>(object) } }

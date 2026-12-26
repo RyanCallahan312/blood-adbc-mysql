@@ -1,0 +1,442 @@
+/// What each C handle stands for, and the calls behind the C ABI. Each fails with an `adbc.Error`,
+/// which the boundary turns into a status and a C `AdbcError`.
+namespace adbc.cabi
+
+/// Behind an `AdbcConnection`. Held only for moments, so that `ConnectionCancel` never waits for
+/// a query.
+priv struct Link {
+    /// The `Session`'s handle, or 0 before `ConnectionInit`.
+    priv session: u64
+    priv canceller: Option<mysql.Canceller>
+    priv pending: Vec<adbc.Setting>
+}
+
+/// Held for as long as a call uses the connection.
+priv struct Session {
+    priv conn: adbc.mysql.Connection
+    /// The stream whose result this is. A stream with another number has been overtaken.
+    priv result: u64
+    /// The statement that result came from, or 0 once it is over.
+    priv owner: u64
+}
+
+/// Behind an `AdbcStatement`.
+priv struct Query {
+    priv session: u64
+    priv canceller: mysql.Canceller
+    priv statement: adbc.mysql.Statement
+}
+
+/// Behind an `ArrowArrayStream`.
+priv struct Stream {
+    priv session: u64
+    priv result: u64
+    priv keeper: u64
+    priv schema: arrow.Schema
+    priv done: bool
+    /// The last failure as a C `AdbcError`, or 0.
+    priv failure: u64
+    priv status: u8
+}
+
+/// How long a release waits for a call still running on another thread.
+priv const PATIENTLY: u64 = 30_000
+
+priv fn setting(key: u64, value: u64) -> adbc.Setting needs { std.Unsafe } fails { adbc.Error } {
+    let .Some(k) = text_in(key) else { fail adbc.Error.new(.InvalidArgument, "an option has no name") }
+    let .Some(v) = text_in(value) else { fail adbc.Error.new(.InvalidArgument, "option $k has no value") }
+    adbc.Setting { key: k, value: v }
+}
+
+priv fn database_new(object: u64) needs { std.Unsafe } { put<u64>(object, std.hot.box_new_shared<adbc.mysql.Database>(adbc.mysql.Database.new())) }
+
+priv fn database_set(object: u64, move s: adbc.Setting) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let d = claim<adbc.mysql.Database>(handle, "database", BRIEFLY)?
+    let done: Result<(), adbc.Error> = try { d.set(move s)? }
+    std.hot.box_put(handle, move d)
+    done?
+}
+
+priv fn database_init(object: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let d = claim<adbc.mysql.Database>(handle, "database", BRIEFLY)?
+    let done: Result<(), adbc.Error> = try { d.init()? }
+    std.hot.box_put(handle, move d)
+    done?
+}
+
+priv fn database_release(object: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let _ = retire<adbc.mysql.Database>(handle, "database", BRIEFLY)?
+    put<u64>(object, 0)
+}
+
+priv fn connection_new(object: u64) needs { std.Unsafe } { put<u64>(object, std.hot.box_new_shared<Link>(Link { session: 0, canceller: .None, pending: [] })) }
+
+priv fn connection_init(object: u64, database: u64) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let source: u64 = handle_of(database)
+    let d = claim<adbc.mysql.Database>(source, "database", BRIEFLY)?
+    let found: Result<adbc.mysql.Target, adbc.Error> = try { d.target()? }
+    std.hot.box_put(source, move d)
+    let target: adbc.mysql.Target = found?
+    let link = claim<Link>(handle, "connection", BRIEFLY)?
+    let done: Result<(), adbc.Error> = try {
+        if link.session != 0 { fail adbc.Error.new(.InvalidState, "the connection is already initialised") }
+        let conn: adbc.mysql.Connection = target.connect()?
+        let canceller: mysql.Canceller = conn.canceller()
+        let session: u64 = session_new(move conn, link.pending)?
+        link.session = session
+        link.canceller = .Some(canceller)
+        link.pending = []
+    }
+    std.hot.box_put(handle, move link)
+    done?
+}
+
+priv fn session_new(move conn: adbc.mysql.Connection, pending: Vec<adbc.Setting>) -> u64 needs { mysql.Host } fails { adbc.Error } {
+    let ready: Result<(), adbc.Error> = try { for s in pending { conn.set(s)? } }
+    if ready is .Err(e) {
+        conn.close()
+        fail e.clone()
+    }
+    match std.hot.try_box_new_shared<Session>(Session { conn, result: 0, owner: 0 }) {
+        .Ok(handle) => handle
+        .Err(s) => {
+            let Session { conn: unused, .. } = move s
+            unused.close()
+            fail adbc.Error.new(.Internal, "too many open handles")
+        }
+    }
+}
+
+/// The session behind an `AdbcConnection`.
+priv fn session_of(object: u64) -> u64 needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let link = claim<Link>(handle, "connection", BRIEFLY)?
+    let session: u64 = link.session
+    std.hot.box_put(handle, move link)
+    if session == 0 { fail adbc.Error.new(.InvalidState, "the connection is not initialised") }
+    session
+}
+
+/// Refuses to disturb a result that is still being read.
+priv fn idle(s: Session) fails { adbc.Error } {
+    if s.owner != 0 { fail adbc.Error.new(.InvalidState, "another statement's result is still open on this connection") }
+}
+
+priv fn connection_set(object: u64, move s: adbc.Setting) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let link = claim<Link>(handle, "connection", BRIEFLY)?
+    let session: u64 = link.session
+    if session == 0 { link.pending.push(s.clone()) }
+    std.hot.box_put(handle, move link)
+    if session == 0 { return }
+    let c = claim<Session>(session, "connection", 0)?
+    let done: Result<(), adbc.Error> = try { idle(c)?; c.conn.set(s)? }
+    std.hot.box_put(session, move c)
+    done?
+}
+
+priv fn connection_get(object: u64, key: str) -> Option<str> needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let session: u64 = session_of(object)?
+    let c = claim<Session>(session, "connection", 0)?
+    let found: Result<Option<str>, adbc.Error> = try { idle(c)?; c.conn.get(key)? }
+    std.hot.box_put(session, move c)
+    found?
+}
+
+/// Only what the server said when it was connected, so an open result is no obstacle.
+priv fn connection_info(object: u64, codes: u64, count: u64, out: u64) needs { Symbols, std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let session: u64 = session_of(object)?
+    let c = claim<Session>(session, "connection", BRIEFLY)?
+    let found: Vec<(u32, str)> = c.conn.info()
+    std.hot.box_put(session, move c)
+    info_new(found, codes, count, out)
+}
+
+priv fn connection_end(object: u64, commit: bool) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let session: u64 = session_of(object)?
+    let c = claim<Session>(session, "connection", 0)?
+    let done: Result<(), adbc.Error> = try {
+        idle(c)?
+        if commit { c.conn.commit()? } else { c.conn.rollback()? }
+    }
+    std.hot.box_put(session, move c)
+    done?
+}
+
+priv fn connection_table_schema(object: u64, catalog: u64, table: u64, out: u64) needs { mysql.Host, Heap, Symbols, std.Unsafe } fails { adbc.Error } {
+    let .Some(name) = text_in(table) else { fail adbc.Error.new(.InvalidArgument, "a table name is required") }
+    let session: u64 = session_of(object)?
+    let c = claim<Session>(session, "connection", 0)?
+    let found: Result<arrow.Schema, adbc.Error> = try { idle(c)?; c.conn.table_schema(text_in(catalog) ?? "", name)? }
+    std.hot.box_put(session, move c)
+    export_schema(found?, out)?
+}
+
+/// Closes the session. Streams still open on it fail from here on.
+priv fn connection_release(object: u64) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let link = claim<Link>(handle, "connection", PATIENTLY)?
+    let session: u64 = link.session
+    std.hot.box_put(handle, move link)
+    // The session goes first: if a call is still using it, this fails with nothing lost, and the
+    // caller can release again.
+    if session != 0 {
+        let Session { conn, .. } = retire<Session>(session, "connection", PATIENTLY)?
+        conn.close()
+    }
+    put<u64>(object, 0)
+    let _ = retire<Link>(handle, "connection", PATIENTLY)?
+}
+
+priv fn connection_cancel(object: u64) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let link = claim<Link>(handle, "connection", BRIEFLY)?
+    let canceller: Option<mysql.Canceller> = link.canceller.clone()
+    std.hot.box_put(handle, move link)
+    let .Some(k) = canceller else { fail adbc.Error.new(.InvalidState, "the connection is not initialised") }
+    adbc.mysql.cancel(k)?
+}
+
+priv fn statement_new(connection: u64, object: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(connection)
+    let link = claim<Link>(handle, "connection", BRIEFLY)?
+    let session: u64 = link.session
+    let canceller: Option<mysql.Canceller> = link.canceller.clone()
+    std.hot.box_put(handle, move link)
+    let .Some(k) = canceller else { fail adbc.Error.new(.InvalidState, "the connection is not initialised") }
+    let c = claim<Session>(session, "connection", BRIEFLY)?
+    let statement: adbc.mysql.Statement = c.conn.statement()
+    std.hot.box_put(session, move c)
+    put<u64>(object, std.hot.box_new_shared<Query>(Query { session, canceller: k, statement }))
+}
+
+priv fn statement_set(object: u64, s: adbc.Setting) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    let done: Result<(), adbc.Error> = try { q.statement.set(s)? }
+    std.hot.box_put(handle, move q)
+    done?
+}
+
+priv fn statement_get(object: u64, key: str) -> Option<str> needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    let found: Option<str> = q.statement.get(key)
+    std.hot.box_put(handle, move q)
+    found
+}
+
+priv fn statement_set_sql(object: u64, sql: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let .Some(text) = text_in(sql) else { fail adbc.Error.new(.InvalidArgument, "the query is missing") }
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    q.statement.sql = text
+    q.statement.rows = []
+    std.hot.box_put(handle, move q)
+}
+
+priv fn statement_bind(object: u64, move rows: Vec<Vec<mysql.Param>>) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    q.statement.rows = rows
+    std.hot.box_put(handle, move q)
+}
+
+priv fn statement_bind_stream(object: u64, stream: u64) needs { Heap, Foreign, ForeignStream, std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let s: ArrowArrayStream = get<ArrowArrayStream>(stream)
+    let schema: u64 = alloc(SCHEMA_BYTES + ARRAY_BYTES)
+    let array: u64 = schema + SCHEMA_BYTES
+    put<u64>(schema + SCHEMA_RELEASE_AT, 0)
+    let read: Result<Vec<Vec<mysql.Param>>, adbc.Error> = try {
+        let rows: Vec<Vec<mysql.Param>> = []
+        if ForeignStream.get(s.get_schema, stream, schema) != 0 { fail adbc.Error.new(.Io, "the parameter stream failed") }
+        while true {
+            if ForeignStream.get(s.get_next, stream, array) != 0 { fail adbc.Error.new(.Io, "the parameter stream failed") }
+            if get<ArrowArray>(array).release == 0 { break }
+            let part: Result<Vec<Vec<mysql.Param>>, adbc.Error> = try { read_params(array, schema)? }
+            release_foreign(array, ARRAY_RELEASE_AT)
+            for row in part? { rows.push(row.clone()) }
+        }
+        rows
+    }
+    release_foreign(schema, SCHEMA_RELEASE_AT)
+    release_memory(schema)
+    statement_bind(object, read?)?
+}
+
+/// Gives the stream or statement callbacks C supplied a schema or array to fill.
+priv shareable extern service ForeignStream {
+    @indirect fn get(callback: u64, stream: u64, out: u64) -> i32;
+}
+
+/// What a statement needs to run, copied out so that `StatementCancel` never waits.
+priv fn query_of(object: u64) -> (u64, adbc.mysql.Statement) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    let copy: (u64, adbc.mysql.Statement) = (q.session, q.statement.clone())
+    std.hot.box_put(handle, move q)
+    copy
+}
+
+priv fn statement_execute(object: u64, out: u64, rows: u64) needs { mysql.Host, Heap, Symbols, std.Unsafe } fails { adbc.Error } {
+    let (session, statement) = query_of(object)?
+    let c = claim<Session>(session, "connection", 0)?
+    let ran: Result<(u64, arrow.Schema), adbc.Error> = try { run(mut c, handle_of(object), statement, out != 0)? }
+    let result: u64 = c.result
+    std.hot.box_put(session, move c)
+    let (changed, schema) = ran?
+    if rows != 0 { put<i64>(rows, if schema.num_fields() > 0 { -1 } else { changed.to_i64() }) }
+    if out != 0 { stream_new(session, result, move schema, out) }
+}
+
+priv fn run(mut c: Session, owner: u64, statement: adbc.mysql.Statement, streaming: bool) -> (u64, arrow.Schema) needs { mysql.Host } fails { adbc.Error } {
+    // Executing a statement again gives up its own last result, and no other statement's.
+    if c.owner != owner { idle(c)? }
+    c.owner = 0
+    c.result += 1
+    c.conn.give_way()?
+    let changed: u64 = c.conn.execute(statement)?
+    let schema: arrow.Schema = c.conn.schema()
+    if schema.num_fields() > 0 {
+        // With nowhere to put the rows, how the query ends still decides whether it succeeded.
+        if streaming { c.owner = owner } else { c.conn.drain()? }
+    }
+    (changed, schema)
+}
+
+priv fn statement_schema(object: u64, out: u64) needs { mysql.Host, Heap, Symbols, std.Unsafe } fails { adbc.Error } {
+    let (session, statement) = query_of(object)?
+    let c = claim<Session>(session, "connection", 0)?
+    let found: Result<arrow.Schema, adbc.Error> = try {
+        idle(c)?
+        c.conn.describe(statement)?
+    }
+    std.hot.box_put(session, move c)
+    if out != 0 { export_schema(found?, out)? } else { let _ = found? }
+}
+
+priv fn statement_cancel(object: u64) needs { mysql.Host, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let q = claim<Query>(handle, "statement", BRIEFLY)?
+    let k: mysql.Canceller = q.canceller.clone()
+    let statement: adbc.mysql.Statement = q.statement.clone()
+    std.hot.box_put(handle, move q)
+    adbc.mysql.cancel_statement(k, statement)?
+}
+
+priv fn statement_release(object: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = handle_of(object)
+    let _ = retire<Query>(handle, "statement", BRIEFLY)?
+    put<u64>(object, 0)
+}
+
+priv fn stream_new(session: u64, result: u64, move schema: arrow.Schema, out: u64) needs { Symbols, std.Unsafe } {
+    let done: bool = schema.num_fields() == 0
+    put<ArrowArrayStream>(out, ArrowArrayStream {
+        get_schema: Symbols.stream_get_schema().raw(), get_next: Symbols.stream_get_next().raw(),
+        get_last_error: Symbols.stream_get_last_error().raw(), release: Symbols.stream_release().raw(),
+        private_data: std.hot.box_new_shared<Stream>(Stream { session, result, keeper: keeper_new(), schema, done, failure: 0, status: 0 }),
+    })
+}
+
+priv const STREAM_PRIVATE: u64 = 32
+
+priv fn stream_schema(object: u64, out: u64) needs { Heap, Symbols, std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = get<u64>(object + STREAM_PRIVATE)
+    let s = claim<Stream>(handle, "result", BRIEFLY)?
+    let done: Result<(), adbc.Error> = try { export_schema(s.schema, out)? }
+    std.hot.box_put(handle, move s)
+    done?
+}
+
+priv fn stream_next(object: u64, out: u64) needs { mysql.Host, Heap, Symbols, Address, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = get<u64>(object + STREAM_PRIVATE)
+    let s = claim<Stream>(handle, "result", 0)?
+    let got: Result<(), adbc.Error> = try {
+        match pull(mut s)? {
+            .Some(batch) => export_batch(s.keeper, batch, out)?
+            .None => {
+                s.done = true
+                put<ArrowArray>(out, NO_ARRAY)
+            }
+        }
+    }
+    if got is .Err(e) { fail_stream(mut s, e) }
+    std.hot.box_put(handle, move s)
+    got?
+}
+
+priv fn pull(mut s: Stream) -> Option<arrow.RecordBatch> needs { mysql.Host } fails { adbc.Error } {
+    // A failure stays: asking again must not look like the end.
+    if s.status != 0 { fail adbc.Error.new(.InvalidState, "the result already failed") }
+    if s.done { return .None }
+    let c = claim<Session>(s.session, "connection", 0)?
+    if c.result != s.result {
+        std.hot.box_put(s.session, move c)
+        fail adbc.Error.new(.InvalidState, "the statement was executed again, which ended this result")
+    }
+    let got: Result<Option<arrow.RecordBatch>, adbc.Error> = try { c.conn.next()? }
+    if !c.conn.is_streaming() {
+        // The server has confirmed the end, so the connection is free before C asks for the end.
+        c.owner = 0
+        s.done = got is .Ok(_)
+    }
+    std.hot.box_put(s.session, move c)
+    got?
+}
+
+/// Remembers a failure where `get_last_error` and `ErrorFromArrayStream` can lend it out.
+priv fn fail_stream(mut s: Stream, e: adbc.Error) needs { Heap, std.Unsafe } {
+    release_memory(s.failure)
+    s.failure = alloc(48 + e.message.len() + 1)
+    let _ = put_text(s.failure + 48, e.message)
+    put<AdbcError>(s.failure, AdbcError { message: s.failure + 48, vendor_code: e.vendor_code, sqlstate: sqlstate_of(e), release: 0 })
+    put<u64>(s.failure + ERROR_PRIVATE_DATA, 0)
+    put<u64>(s.failure + 40, 0)
+    s.status = e.status.code()
+}
+
+/// The stream's last failure and its status, or zeros.
+priv fn stream_failure(object: u64) -> (u64, u8) needs { std.sys.Clock, std.Unsafe } {
+    let handle: u64 = if object == 0 { 0 } else { get<u64>(object + STREAM_PRIVATE) }
+    let claimed: Result<Stream, adbc.Error> = try { claim<Stream>(handle, "result", BRIEFLY)? }
+    match move claimed {
+        .Err(_) => (0, 0)
+        .Ok(s) => {
+            let found: (u64, u8) = (s.failure, s.status)
+            std.hot.box_put(handle, move s)
+            found
+        }
+    }
+}
+
+/// Releasing a stream early stops its query on the server. Batches C still holds stay readable.
+priv fn stream_release(object: u64) needs { mysql.Host, Heap, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = get<u64>(object + STREAM_PRIVATE)
+    put<u64>(object + STREAM_RELEASE_AT, 0)
+    let s: Stream = retire<Stream>(handle, "result", PATIENTLY)?
+    release_memory(s.failure)
+    let k: Keeper = claim<Keeper>(s.keeper, "result", BRIEFLY)?
+    k.stream_open = false
+    keeper_settle(s.keeper, move k)
+    if s.done { return }
+    let c = claim<Session>(s.session, "connection", PATIENTLY)?
+    let done: Result<(), adbc.Error> = try {
+        if c.result == s.result && c.owner != 0 {
+            c.owner = 0
+            c.conn.finish()?
+        }
+    }
+    std.hot.box_put(s.session, move c)
+    done?
+}
+
+priv fn sqlstate_of(e: adbc.Error) -> [u8; 5] {
+    let out: [u8; 5] = [0; 5]
+    if e.sqlstate.len() == 5 { for i in 0..5u64 { out[i] = e.sqlstate.byte(i) } }
+    out
+}

@@ -1,0 +1,120 @@
+/// Arrow C data from the caller, read as query parameters.
+namespace adbc.cabi
+
+/// Calls `object`'s own release callback, as whoever is given Arrow C data must.
+priv fn release_foreign(object: u64, callback_at: u64) needs { Foreign, std.Unsafe } {
+    if object == 0 { return }
+    let callback: u64 = get<u64>(object + callback_at)
+    if callback != 0 { Foreign.release(callback, object) }
+}
+
+priv const SCHEMA_RELEASE_AT: u64 = 56
+priv const ARRAY_RELEASE_AT: u64 = 64
+priv const STREAM_RELEASE_AT: u64 = 24
+
+/// One entry per row of a struct array, each with a value per column.
+priv fn read_params(array: u64, schema: u64) -> Vec<Vec<mysql.Param>> needs { std.Unsafe } fails { adbc.Error } {
+    if array == 0 || schema == 0 { fail adbc.Error.new(.InvalidArgument, "parameters are missing") }
+    let a: ArrowArray = get<ArrowArray>(array)
+    let s: ArrowSchema = get<ArrowSchema>(schema)
+    if a.release == 0 || s.release == 0 { fail adbc.Error.new(.InvalidArgument, "parameters are already released") }
+    if (text_in(s.format) ?? "") != "+s" || a.n_children != s.n_children { fail adbc.Error.new(.InvalidArgument, "parameters must be a struct array") }
+    let rows: Vec<Vec<mysql.Param>> = Vec.with_capacity(a.length.to_u64())
+    for _ in 0..a.length { rows.push([]) }
+    for i in 0..a.n_children.to_u64() {
+        let child: ArrowArray = get<ArrowArray>(get<u64>(a.children + i * 8))
+        let field: ArrowSchema = get<ArrowSchema>(get<u64>(s.children + i * 8))
+        let format: str = text_in(field.format) ?? ""
+        for row in 0..rows.len() {
+            let p: mysql.Param = read_param(child, format, (a.offset + child.offset).to_u64() + row)?
+            rows[row].push(if field.dictionary == 0 { p } else { looked_up(child, field, p)? })
+        }
+    }
+    rows
+}
+
+/// The dictionary value an index stands for.
+priv fn looked_up(a: ArrowArray, field: ArrowSchema, index: mysql.Param) -> mysql.Param needs { std.Unsafe } fails { adbc.Error } {
+    let at: u64 = match index {
+        .Null => return .Null
+        .Int(i) => i.to_u64()
+        .UInt(i) => i
+        _ => fail adbc.Error.new(.InvalidArgument, "a dictionary-encoded parameter has a bad index")
+    }
+    let values: ArrowArray = get<ArrowArray>(a.dictionary)
+    if at >= values.length.to_u64() { fail adbc.Error.new(.InvalidArgument, "a dictionary-encoded parameter has a bad index") }
+    read_param(values, text_in(get<ArrowSchema>(field.dictionary).format) ?? "", values.offset.to_u64() + at)?
+}
+
+/// How many buffers an array of this format has at least, for the formats a parameter can have.
+priv fn buffers_of(format: str) -> i64 fails { adbc.Error } {
+    if format == "u" || format == "z" || format == "U" || format == "Z" { return 3 }
+    let plain: [str; 21] = [
+        "l", "i", "s", "c", "L", "I", "S", "C", "b", "g", "f", "tts", "ttm", "ttu", "ttn", "tdD", "tsu:", "tsm:", "tss:", "tsn:", "vu",
+    ]
+    if format == "vz" || format.starts_with("w:") { return 2 }
+    for f in plain { if format == f { return 2 } }
+    if format.starts_with("ts") { fail adbc.not_implemented("a timestamp parameter with a time zone") }
+    fail adbc.not_implemented("a parameter of Arrow format '$format'")
+}
+
+priv fn read_param(a: ArrowArray, format: str, at: u64) -> mysql.Param needs { std.Unsafe } fails { adbc.Error } {
+    if format == "n" { return .Null }
+    // Checked before any buffer is touched: the caller's table is only as long as its format needs.
+    if a.n_buffers < buffers_of(format)? { fail adbc.Error.new(.InvalidArgument, "a parameter has too few buffers") }
+    let validity: u64 = get<u64>(a.buffers)
+    if validity != 0 && (get<u8>(validity + at / 8) >> (at % 8).to_u8()) & 1 == 0 { return .Null }
+    let values: u64 = get<u64>(a.buffers + 8)
+    if format == "l" { return .Int(get<i64>(values + at * 8)) }
+    if format == "i" { return .Int(get<i32>(values + at * 4).to_i64()) }
+    if format == "s" { return .Int(get<i16>(values + at * 2).to_i64()) }
+    if format == "c" { return .Int(get<i8>(values + at).to_i64()) }
+    if format == "L" { return .UInt(get<u64>(values + at * 8)) }
+    if format == "I" { return .UInt(get<u32>(values + at * 4).to_u64()) }
+    if format == "S" { return .UInt(get<u16>(values + at * 2).to_u64()) }
+    if format == "C" { return .UInt(get<u8>(values + at).to_u64()) }
+    if format == "b" { return .Int(((get<u8>(values + at / 8) >> (at % 8).to_u8()) & 1).to_i64()) }
+    if format == "g" { return .Double(get<f64>(values + at * 8)) }
+    if format == "f" { return .Double(get<f32>(values + at * 4).to_f64()) }
+    if format == "tts" { return .Time(get<i32>(values + at * 4).to_i64() * 1_000_000) }
+    if format == "ttm" { return .Time(get<i32>(values + at * 4).to_i64() * 1000) }
+    if format == "ttu" { return .Time(get<i64>(values + at * 8)) }
+    if format == "ttn" { return .Time(whole_us(get<i64>(values + at * 8))?) }
+    if format == "tdD" { return .Date(get<i32>(values + at * 4)) }
+    if format == "tsu:" { return .DateTime(get<i64>(values + at * 8)) }
+    if format == "tsm:" { return .DateTime(scaled(get<i64>(values + at * 8), 1000)?) }
+    if format == "tss:" { return .DateTime(scaled(get<i64>(values + at * 8), 1_000_000)?) }
+    if format == "tsn:" { return .DateTime(whole_us(get<i64>(values + at * 8))?) }
+    if format == "vu" || format == "vz" {
+        // Up to 12 bytes lie in the view itself; more are in a numbered buffer.
+        let view: u64 = values + at * 16
+        let n: u64 = get<i32>(view).to_u64()
+        let from: u64 = if n <= 12 { view + 4 } else { get<u64>(a.buffers + 16 + get<i32>(view + 8).to_u64() * 8) + get<i32>(view + 12).to_u64() }
+        return bytes_param(copy_in(from, n), format == "vu")?
+    }
+    if format.starts_with("w:") {
+        let n: u64 = try { std.num.parse_u64(format[2..])? } catch { _ => fail adbc.Error.new(.InvalidArgument, "a parameter has a malformed Arrow format") }
+        return .Bytes(copy_in(values + at * n, n))
+    }
+    let (from, to): (u64, u64) = if format == "u" || format == "z" {
+        (get<i32>(values + at * 4).to_u64(), get<i32>(values + at * 4 + 4).to_u64())
+    } else if format == "U" || format == "Z" {
+        (get<i64>(values + at * 8).to_u64(), get<i64>(values + at * 8 + 8).to_u64())
+    } else { fail adbc.not_implemented("a parameter of Arrow format '$format'") }
+    bytes_param(copy_in(get<u64>(a.buffers + 16) + from, to - from), format == "u" || format == "U")?
+}
+
+priv fn bytes_param(move bytes: Vec<u8>, text: bool) -> mysql.Param fails { adbc.Error } {
+    if !text { return .Bytes(bytes) }
+    try { .Text(std.text.from_utf8(bytes)?) } catch { _ => fail adbc.Error.new(.InvalidData, "a text parameter is not UTF-8") }
+}
+
+priv fn whole_us(ns: i64) -> i64 fails { adbc.Error } {
+    if ns % 1000 != 0 { fail adbc.Error.new(.InvalidData, "a parameter is finer than a microsecond") }
+    ns / 1000
+}
+
+priv fn scaled(v: i64, by: i64) -> i64 fails { adbc.Error } {
+    if v > std.i64.MAX / by || v < std.i64.MIN / by { fail adbc.Error.new(.InvalidData, "a timestamp parameter is out of range") }
+    v * by
+}
