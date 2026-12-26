@@ -126,5 +126,3 @@ digits. Each package's README has the full list.
 
 [MIT](LICENSE), like Blood. `tests/live/c/adbc.h` is Apache Arrow's, under the Apache License 2.0, and so
 are parts of `tests/live/conformance`, from the ADBC Drivers project.
-
-The code, tests and documentation were written with Claude Code.
