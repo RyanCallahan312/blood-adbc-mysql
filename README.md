@@ -9,6 +9,9 @@ batches, to Blood programs and, through a C ABI, to anything that loads ADBC dri
 There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.23,
 unpatched.
 
+**The same work as a pull request against Blood's own tree:
+[RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).**
+
 | Package | What it is |
 | --- | --- |
 | [`pkg/mysql`](pkg/mysql/README.md) | The client: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
