@@ -10,6 +10,7 @@ pub struct QueryOptions {
     /// is stopped on the server too.
     pub timeout_ms: u64 = 0
     pub invalid_dates: InvalidDates = .Error
+    pub decimals: Decimals = .Float64
     /// The caller's own name for the query, for `Canceller.cancel_tagged`.
     pub tag: u64 = 0
 }
@@ -141,7 +142,7 @@ priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql_
             fail .Protocol("an unknown reply while authenticating")
         }
     }
-    if !(c.config.compression is .None) {
+    if !(c.config.compression is .Uncompressed) {
         c.squeezing = true
         c.inbox.check_sequence = false
     }
@@ -336,9 +337,31 @@ priv fn check_cancelled(c: Conn) needs { std.sys.Clock } fails { Error } {
 /// `START TRANSACTION` and a few others can't be prepared, only run.
 priv const ER_UNSUPPORTED_PS: u16 = 1295
 
+/// A table the statement uses changed between the prepare and the execute, more often than the server
+/// was willing to prepare it again. The statement hasn't begun.
+priv const ER_NEED_REPREPARE: u16 = 1615
+
 priv const QUERYING: str = "running the query"
 
+/// Prepares and executes, and does both once more if the server asks for it before any answer.
 priv fn start(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql_adbc.Host } fails { Error } {
+    let started: Result<u64, Error> = try { start_once(mut c, sql, params, options)? }
+    if started is .Err(.Server(e)) {
+        if e.code == ER_NEED_REPREPARE && c.state is .Idle && runs_once(sql) { return start_once(mut c, sql, params, options)? }
+    }
+    move started?
+}
+
+/// Whether 1615 for `sql` means that nothing has run. A procedure can fail with it halfway through, so
+/// neither `CALL` nor anything that might hide one behind a comment qualifies.
+priv fn runs_once(sql: str) -> bool {
+    let text: str = sql.trim()
+    let word: u64 = 0
+    while word < text.len() && std.text.is_ascii_alpha(text.byte(word)) { word += 1 }
+    (word > 0 && !std.text.eq_ignore_ascii_case(text[..word], "call")) || text.starts_with("(")
+}
+
+priv fn start_once(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql_adbc.Host } fails { Error } {
     operation_answered(c.operation, false)
     check_cancelled(c)?
     let prepared: Result<Prepared, Error> = try { prepare(mut c, sql)? }
@@ -378,7 +401,7 @@ priv fn start(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> 
         read_lenenc(mut r, inbox_view(c.inbox, at))?
     }
     let defs: Vec<ColumnDef> = read_columns(mut c, count)?
-    c.rows = rows_new(defs, options.batch_rows, options.invalid_dates)?
+    c.rows = rows_new(defs, options.batch_rows, options.invalid_dates, options.decimals)?
     0
 }
 
@@ -424,7 +447,7 @@ pub fn Conn.describe(mut c: Conn, sql: str, options: QueryOptions) -> (arrow.Sch
         let p: Prepared = prepare(mut c, sql)?
         let defs: Vec<ColumnDef> = read_columns(mut c, p.columns.to_u64())?
         close_statement(mut c)?
-        (schema_of(defs)?, p.params.to_u64())
+        (schema_of(defs, options.decimals)?, p.params.to_u64())
     }
     match move known {
         .Ok(found) => {
@@ -566,16 +589,20 @@ pub fn Conn.server_version(c: Conn) -> str { c.version.clone() }
 /// The server's number for this session.
 pub fn Conn.id(c: Conn) -> u32 { c.id }
 
+/// The socket under the connection. It stays the connection's own, to close with it.
+pub fn Conn.raw_fd(c: Conn) -> i32 { link_fd(c.link) }
+
 /// Stops a connection's running query from anywhere, including another thread. It holds the
 /// password, so treat it as one.
 pub struct Canceller {
     priv config: Config
     priv peer: Option<std.sys.SocketAddr>
     priv id: u32
+    priv watch: u64
     priv operation: u64
 }
 
-pub fn Conn.canceller(c: Conn) -> Canceller { Canceller { config: c.config.clone(), peer: c.link.peer, id: c.id, operation: c.operation } }
+pub fn Conn.canceller(c: Conn) -> Canceller { Canceller { config: c.config.clone(), peer: c.link.peer, id: c.id, watch: c.link.watch, operation: c.operation } }
 
 /// Stops the query the session is running now, over a second connection to the same address. The
 /// query then fails with `Error.Cancelled`, unless it had already changed what it was going to.
@@ -584,6 +611,16 @@ pub fn Canceller.cancel(k: Canceller) needs { mysql_adbc.Host } fails { Error } 
 
 /// Like `cancel`, but only when the running query was given `tag` in its `QueryOptions`.
 pub fn Canceller.cancel_tagged(k: Canceller, tag: u64) needs { mysql_adbc.Host } fails { Error } { cancel_operation(k, .Some(tag))? }
+
+/// Ends on the server a session whose `Conn` no longer exists, as a trap in the middle of a call leaves it.
+/// Call it on the thread that trapped. Nothing can be cancelled through this session afterwards.
+pub fn Canceller.end_lost_session(k: Canceller) needs { mysql_adbc.Host } {
+    // The trap may have come while the record was out.
+    let _ = std.hot.try_box_put<Operation>(k.operation, Operation {})
+    close_watch(k.watch)
+    operation_close(k.operation)
+    stop_on_server(k, .Session) ?? ()
+}
 
 priv fn cancel_operation(k: Canceller, tag: Option<u64>) needs { mysql_adbc.Host } fails { Error } {
     let number: u64 = operation_mark(k.operation, tag)?

@@ -498,8 +498,6 @@ def test_transactions(port):
 def test_not_implemented(port):
     with connect(port) as c, c.cursor() as q:
         for f in (
-            lambda: c.adbc_get_objects().read_all(),
-            lambda: c.adbc_get_table_types(),
             lambda: q.adbc_ingest("x", pa.table({"a": [1]})),
             lambda: q.adbc_execute_partitions("SELECT 1"),
             lambda: q.executescript and q._stmt.set_substrait_plan(b"x"),
@@ -684,3 +682,23 @@ def test_unread_failure_blocks_commit(port):
             c.rollback()
         except E:
             pass
+
+
+def test_1615_after_a_procedure_started_never_replays_it(port):
+    with official(port, autocommit=True) as r, r.cursor() as setup:
+        setup.execute("DROP PROCEDURE IF EXISTS refused_call")
+        setup.execute(
+            "CREATE PROCEDURE refused_call() BEGIN SET @calls = @calls + 1; "
+            "SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1615, MESSAGE_TEXT = 'synthetic'; END"
+        )
+        try:
+            with connect(port) as c, c.cursor() as k:
+                for prefix in ("", "  ", "/* select */ ", "-- comment\n", "# comment\n"):
+                    k.execute("SET @calls = 0")
+                    with pytest.raises(E) as err:
+                        k.execute(prefix + "CALL refused_call()")
+                    assert err.value.vendor_code == 1615
+                    k.execute("SELECT CAST(@calls AS SIGNED)")
+                    assert k.fetchone() == (1,)
+        finally:
+            setup.execute("DROP PROCEDURE refused_call")

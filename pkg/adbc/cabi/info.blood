@@ -11,75 +11,38 @@ priv struct Info {
 /// The info asked for: `count` codes, or everything when `codes` is NULL.
 priv fn info_new(found: Vec<(u32, str)>, codes: u64, count: u64, out: u64) needs { Symbols, std.Unsafe } {
     let wanted: Vec<u32> = []
-    if codes != 0 { for i in 0..count { wanted.push(get<u32>(codes + i * 4)) } }
+    if codes != 0 { for i in 0..count { wanted.push(arrow_cabi.get<u32>(codes + i * 4)) } }
     let rows: Vec<(u32, str)> = []
     for row in found { if codes == 0 || wanted.contains(row.0) { rows.push(row.clone()) } }
     let version: bool = codes == 0 || wanted.contains(adbc.INFO_ADBC_VERSION)
-    put<ArrowArrayStream>(out, ArrowArrayStream {
+    arrow_cabi.put<arrow_cabi.ArrowArrayStream>(out, arrow_cabi.ArrowArrayStream {
         get_schema: Symbols.info_get_schema().raw(), get_next: Symbols.info_get_next().raw(),
         get_last_error: Symbols.info_get_last_error().raw(), release: Symbols.info_release().raw(),
         private_data: std.hot.box_new_shared<Info>(Info { rows, version, done: false }),
     })
 }
 
-priv fn info_schema(out: u64) needs { Heap, Symbols, std.Unsafe } {
-    let entries: ArrowSchema = schema_struct("+s", "entries", false, [schema_struct("i", "key", false, []), int_list("value")])
-    let value: ArrowSchema = schema_struct("+ud:0,1,2,3,4,5", "info_value", true, [
-        schema_struct("u", "string_value", true, []), schema_struct("b", "bool_value", true, []), schema_struct("l", "int64_value", true, []),
-        schema_struct("i", "int32_bitmask", true, []), schema_struct("+l", "string_list", true, [schema_struct("u", "item", true, [])]),
-        schema_struct("+m", "int32_to_int32_list_map", true, [entries]),
+priv fn info_schema(out: u64) needs { arrow_cabi.Heap, arrow_cabi.Symbols, std.Unsafe } {
+    let entries: arrow_cabi.ArrowSchema = arrow_cabi.schema_struct("+s", "entries", false, [arrow_cabi.schema_struct("i", "key", false, []), int_list("value")])
+    let value: arrow_cabi.ArrowSchema = arrow_cabi.schema_struct("+ud:0,1,2,3,4,5", "info_value", true, [
+        arrow_cabi.schema_struct("u", "string_value", true, []), arrow_cabi.schema_struct("b", "bool_value", true, []), arrow_cabi.schema_struct("l", "int64_value", true, []),
+        arrow_cabi.schema_struct("i", "int32_bitmask", true, []), arrow_cabi.schema_struct("+l", "string_list", true, [arrow_cabi.schema_struct("u", "item", true, [])]),
+        arrow_cabi.schema_struct("+m", "int32_to_int32_list_map", true, [entries]),
     ])
-    put<ArrowSchema>(out, schema_struct("+s", "", false, [schema_struct("I", "info_name", false, []), value]))
+    arrow_cabi.put<arrow_cabi.ArrowSchema>(out, arrow_cabi.schema_struct("+s", "", false, [arrow_cabi.schema_struct("I", "info_name", false, []), value]))
 }
 
-priv fn int_list(name: str) -> ArrowSchema needs { Heap, Symbols, std.Unsafe } { schema_struct("+l", name, true, [schema_struct("i", "item", true, [])]) }
+priv fn int_list(name: str) -> arrow_cabi.ArrowSchema needs { arrow_cabi.Heap, arrow_cabi.Symbols, std.Unsafe } { arrow_cabi.schema_struct("+l", name, true, [arrow_cabi.schema_struct("i", "item", true, [])]) }
 
-/// An array owning one block: its buffer pointers, its children's pointers and structs, then its
-/// buffers, each on an 8-byte boundary. `nullable` arrays get a NULL validity buffer first.
-priv fn owned(length: u64, nullable: bool, buffers: [std.bytes.Bytes], children: [ArrowArray]) -> ArrowArray needs { Heap, Symbols, std.Unsafe } {
-    let lead: u64 = if nullable { 1 } else { 0 }
-    let n: u64 = children.len()
-    let kids: u64 = (lead + buffers.len()) * 8
-    let size: u64 = kids + n * (8 + ARRAY_BYTES)
-    for b in buffers { size += b.len() + 16 }
-    let block: u64 = alloc(size + 8)
-    if nullable { put<u64>(block, 0) }
-    for i in 0..n {
-        put<u64>(block + kids + i * 8, block + kids + n * 8 + i * ARRAY_BYTES)
-        put<ArrowArray>(block + kids + n * 8 + i * ARRAY_BYTES, children[i])
-    }
-    let at: u64 = block + kids + n * (8 + ARRAY_BYTES)
-    for i in 0..buffers.len() {
-        put<u64>(block + (lead + i) * 8, at)
-        at = (put_text(at, buffers[i].view_of()) + 7) / 8 * 8
-    }
-    ArrowArray {
-        length: length.to_i64(), null_count: 0, offset: 0, n_buffers: (lead + buffers.len()).to_i64(), n_children: n.to_i64(), buffers: block,
-        children: if n > 0 { block + kids } else { 0 }, dictionary: 0, release: Symbols.owned_release().raw(), private_data: block,
-    }
-}
-
-@c_fn("adbc_blood_owned_release")
-pub fn owned_release(p: u64) {
-    provide { Heap, std.Unsafe } {
-        if p == 0 { return }
-        let a: ArrowArray = get<ArrowArray>(p)
-        if a.release == 0 { return }
-        for i in 0..a.n_children.to_u64() { owned_release(get<u64>(a.children + i * 8)) }
-        release_memory(a.private_data)
-        put<ArrowArray>(p, ArrowArray { release: 0, private_data: 0, ..a })
-    }
-}
-
-priv fn info_next(stream: u64, out: u64) needs { Heap, Symbols, std.sys.Clock, std.Unsafe } fails { adbc.Error } {
-    let handle: u64 = get<u64>(stream + STREAM_PRIVATE)
+priv fn info_next(stream: u64, out: u64) needs { arrow_cabi.Heap, arrow_cabi.Symbols, std.sys.Clock, std.Unsafe } fails { adbc.Error } {
+    let handle: u64 = stream_handle(stream)
     let s = claim<Info>(handle, "result", BRIEFLY)?
-    put<ArrowArray>(out, if s.done { NO_ARRAY } else { info_array(s) })
+    arrow_cabi.put<arrow_cabi.ArrowArray>(out, if s.done { arrow_cabi.NO_ARRAY } else { info_array(s) })
     s.done = true
     std.hot.box_put(handle, move s)
 }
 
-priv fn info_array(s: Info) -> ArrowArray needs { Heap, Symbols, std.Unsafe } {
+priv fn info_array(s: Info) -> arrow_cabi.ArrowArray needs { arrow_cabi.Heap, arrow_cabi.Symbols, std.Unsafe } {
     let names = std.bytes.Bytes.new()
     let kinds = std.bytes.Bytes.new()
     let slots = std.bytes.Bytes.new()
@@ -105,16 +68,16 @@ priv fn info_array(s: Info) -> ArrowArray needs { Heap, Symbols, std.Unsafe } {
     let zero = std.bytes.Bytes.new()
     zero.push_u32_le(0)
     let none = std.bytes.Bytes.new()
-    let entries: ArrowArray = owned(0, true, [], [owned(0, true, [none.clone()], []), owned(0, true, [zero.clone()], [owned(0, true, [none.clone()], [])])])
-    let value: ArrowArray = owned(rows, false, [kinds.clone(), slots.clone()], [
-        owned(s.rows.len(), true, [ends.clone(), text.clone()], []), owned(0, true, [none.clone()], []), owned(versions, true, [numbers.clone()], []),
-        owned(0, true, [none.clone()], []), owned(0, true, [zero.clone()], [owned(0, true, [zero.clone(), none.clone()], [])]), owned(0, true, [zero.clone()], [entries]),
+    let entries: arrow_cabi.ArrowArray = arrow_cabi.owned_array(0, true, [], [arrow_cabi.owned_array(0, true, [none.clone()], []), arrow_cabi.owned_array(0, true, [zero.clone()], [arrow_cabi.owned_array(0, true, [none.clone()], [])])])
+    let value: arrow_cabi.ArrowArray = arrow_cabi.owned_array(rows, false, [kinds.clone(), slots.clone()], [
+        arrow_cabi.owned_array(s.rows.len(), true, [ends.clone(), text.clone()], []), arrow_cabi.owned_array(0, true, [none.clone()], []), arrow_cabi.owned_array(versions, true, [numbers.clone()], []),
+        arrow_cabi.owned_array(0, true, [none.clone()], []), arrow_cabi.owned_array(0, true, [zero.clone()], [arrow_cabi.owned_array(0, true, [zero.clone(), none.clone()], [])]), arrow_cabi.owned_array(0, true, [zero.clone()], [entries]),
     ])
-    owned(rows, true, [], [owned(rows, true, [names.clone()], []), value])
+    arrow_cabi.owned_array(rows, true, [], [arrow_cabi.owned_array(rows, true, [names.clone()], []), value])
 }
 
 priv fn info_release(stream: u64) needs { std.sys.Clock, std.Unsafe } fails { adbc.Error } {
-    let handle: u64 = get<u64>(stream + STREAM_PRIVATE)
-    put<u64>(stream + STREAM_RELEASE_AT, 0)
+    let handle: u64 = stream_handle(stream)
+    arrow_cabi.put<u64>(stream + arrow_cabi.STREAM_RELEASE_AT, 0)
     let _ = retire<Info>(handle, "result", BRIEFLY)?
 }

@@ -45,7 +45,9 @@ priv enum Op {
     InfoSchema
     InfoNext
     InfoRelease
-    /// Reports that another op trapped.
+    GetObjects
+    TableTypes
+    /// Reports that another op trapped, and cleans up after it.
     Trapped
     /// Reports a function this driver doesn't have.
     Absent
@@ -53,7 +55,7 @@ priv enum Op {
     NoOption
 }
 
-priv const OPS: [Op; 41] = [.DatabaseInit, .DatabaseNew, .DatabaseSet, .DatabaseRelease, .Commit, .TableSchema, .ConnectionInit, .ConnectionNew, .ConnectionSet, .ConnectionRelease, .Rollback, .Bind, .BindStream, .Execute, .StatementNew, .Prepare, .StatementRelease, .StatementSet, .SetSql, .DatabaseGet, .DatabaseGetInt, .DatabaseSetInt, .ConnectionCancel, .ConnectionGet, .ConnectionGetInt, .ConnectionSetInt, .StatementCancel, .ExecuteSchema, .StatementGet, .StatementGetInt, .StatementSetInt, .StreamSchema, .StreamNext, .StreamRelease, .GetInfo, .InfoSchema, .InfoNext, .InfoRelease, .Trapped, .Absent, .NoOption]
+priv const OPS: [Op; 43] = [.DatabaseInit, .DatabaseNew, .DatabaseSet, .DatabaseRelease, .Commit, .TableSchema, .ConnectionInit, .ConnectionNew, .ConnectionSet, .ConnectionRelease, .Rollback, .Bind, .BindStream, .Execute, .StatementNew, .Prepare, .StatementRelease, .StatementSet, .SetSql, .DatabaseGet, .DatabaseGetInt, .DatabaseSetInt, .ConnectionCancel, .ConnectionGet, .ConnectionGetInt, .ConnectionSetInt, .StatementCancel, .ExecuteSchema, .StatementGet, .StatementGetInt, .StatementSetInt, .StreamSchema, .StreamNext, .StreamRelease, .GetInfo, .InfoSchema, .InfoNext, .InfoRelease, .GetObjects, .TableTypes, .Trapped, .Absent, .NoOption]
 
 priv shareable extern service Inner {
     fn run(op: u64, error: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32 = "adbc_blood_run";
@@ -62,7 +64,7 @@ priv shareable extern service Inner {
 priv fn call(op: Op, error: u64, a: [u64; 5]) -> u8 needs { Inner } {
     let answer: i32 = Inner.run(index_of(op), error, a[0], a[1], a[2], a[3], a[4])
     if answer > 0 { return (answer - 1).to_u8() }
-    let _ = Inner.run(index_of(.Trapped), error, 0, 0, 0, 0, 0)
+    let _ = Inner.run(index_of(.Trapped), error, index_of(op), a[0], 0, 0, 0)
     adbc.Status.Internal.code()
 }
 
@@ -106,40 +108,43 @@ priv fn index_of(op: Op) -> u64 {
         .InfoSchema => 35
         .InfoNext => 36
         .InfoRelease => 37
-        .Trapped => 38
-        .Absent => 39
-        .NoOption => 40
+        .GetObjects => 38
+        .TableTypes => 39
+        .Trapped => 40
+        .Absent => 41
+        .NoOption => 42
     }
 }
 
 priv fn refuse(error: u64) -> u8 needs { Inner } { provide { Inner } { call(.Absent, error, [0; 5]) } }
 
 /// Fills the caller's `AdbcError`, and answers the status.
-priv fn report(error: u64, e: adbc.Error) -> u8 needs { Heap, Symbols, Foreign, std.Unsafe } {
+priv fn report(error: u64, e: adbc.Error) -> u8 needs { arrow_cabi.Host, Symbols, std.Unsafe } {
     if error == 0 { return e.status.code() }
-    let extended: bool = get<AdbcError>(error).vendor_code == EXTENDED_ERROR
-    release_foreign(error, STREAM_RELEASE_AT)
-    let message: u64 = alloc(e.message.len() + 1)
-    let _ = put_text(message, e.message)
-    put<AdbcError>(error, AdbcError { message, vendor_code: e.vendor_code, sqlstate: sqlstate_of(e), release: Symbols.error_release().raw() })
-    if extended { put<u64>(error + ERROR_PRIVATE_DATA, 0) }
+    let extended: bool = arrow_cabi.get<AdbcError>(error).vendor_code == EXTENDED_ERROR
+    // An `AdbcError` keeps its `release` where a stream does.
+    arrow_cabi.release_stream(error)
+    let message: u64 = arrow_cabi.alloc(e.message.len() + 1)
+    let _ = arrow_cabi.put_text(message, e.message)
+    arrow_cabi.put<AdbcError>(error, AdbcError { message, vendor_code: e.vendor_code, sqlstate: sqlstate_of(e), release: Symbols.error_release().raw() })
+    if extended { arrow_cabi.put<u64>(error + ERROR_PRIVATE_DATA, 0) }
     e.status.code()
 }
 
 @c_fn("adbc_blood_error_release")
 pub fn error_release(error: u64) {
-    provide { Heap, std.Unsafe } {
+    provide { arrow_cabi.Heap, std.Unsafe } {
         if error == 0 { return }
-        let e: AdbcError = get<AdbcError>(error)
-        release_memory(e.message)
-        put<AdbcError>(error, AdbcError { message: 0, release: 0, ..e })
+        let e: AdbcError = arrow_cabi.get<AdbcError>(error)
+        arrow_cabi.release_memory(e.message)
+        arrow_cabi.put<AdbcError>(error, AdbcError { message: 0, release: 0, ..e })
     }
 }
 
 /// Runs one call. Answers its status plus one.
 @export("adbc_blood_run")
 pub fn run_op(op: u64, error: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32 {
-    provide { std.Unsafe } { provide { mysql_adbc.Host, Heap, Symbols, Address, Foreign, ForeignStream } {
+    provide { std.Unsafe } { provide { mysql_adbc.Host, arrow_cabi.Host, Symbols } {
         let done: Result<(), adbc.Error> = try { dispatch(OPS[op], a, b, c, d, e)? }
         match done {
             .Ok(_) => 1
@@ -151,7 +156,7 @@ pub fn run_op(op: u64, error: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i3
     } }
 }
 
-priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_adbc.Host, Heap, Symbols, Address, Foreign, ForeignStream, std.Unsafe } fails { adbc.Error } {
+priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_adbc.Host, arrow_cabi.Host, Symbols, std.Unsafe } fails { adbc.Error } {
     match op {
         .DatabaseNew => database_new(a)
         .DatabaseSet => database_set(a, setting(b, c)?)?
@@ -168,7 +173,7 @@ priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_a
         .Commit => connection_end(a, true)?
         .Rollback => connection_end(a, false)?
         .TableSchema => {
-            if (text_in(c) ?? "").len() > 0 { fail adbc.Error.new(.NotFound, "MySQL has no schemas inside a database") }
+            if (arrow_cabi.text_in(c) ?? "").len() > 0 { fail adbc.Error.new(.NotFound, "MySQL has no schemas inside a database") }
             connection_table_schema(a, b, d, e)?
         }
         .ConnectionCancel => connection_cancel(a)?
@@ -181,14 +186,14 @@ priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_a
         .SetSql => statement_set_sql(a, b)?
         .Prepare => statement_schema(a, 0)?
         .Bind => {
-            let rows: Result<Vec<Vec<mysql_adbc.Param>>, adbc.Error> = try { read_params(b, c)? }
-            release_foreign(b, ARRAY_RELEASE_AT)
-            release_foreign(c, SCHEMA_RELEASE_AT)
+            let rows: Result<Vec<Vec<mysql_adbc.Param>>, adbc.Error> = try { bound_rows(b, c)? }
+            arrow_cabi.release_array(b)
+            arrow_cabi.release_schema(c)
             statement_bind(a, rows?)?
         }
         .BindStream => {
             let bound: Result<(), adbc.Error> = try { statement_bind_stream(a, b)? }
-            release_foreign(b, STREAM_RELEASE_AT)
+            arrow_cabi.release_stream(b)
             bound?
         }
         .Execute => statement_execute(a, b, c)?
@@ -202,31 +207,36 @@ priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_a
         .InfoSchema => info_schema(a)
         .InfoNext => info_next(a, b)?
         .InfoRelease => info_release(a)?
-        .Trapped => fail adbc.Error.new(.Internal, "the driver failed internally")
+        .GetObjects => connection_objects(a, b, c, d)?
+        .TableTypes => {
+            let _ = session_of(a)?
+            export_one(adbc.mysql.table_types()?, b)?
+        }
+        .Trapped => fail adbc.Error.new(.Internal, if recover(OPS[a], b) { "the driver failed internally, so it closed the connection" } else { "the driver failed internally" })
         .Absent => fail adbc.not_implemented("this ADBC function, or this ADBC version,")
         .NoOption => fail adbc.Error.new(.NotFound, "this option is not known, or is not of this type")
     }
 }
 
-priv fn option_name(key: u64) -> str needs { std.Unsafe } fails { adbc.Error } {
-    match text_in(key) { .Some(k) => k, .None => fail adbc.Error.new(.InvalidArgument, "an option has no name") }
+priv fn option_name(key: u64) -> str needs { arrow_cabi.Host, std.Unsafe } fails { adbc.Error } {
+    match arrow_cabi.text_in(key) { .Some(k) => k, .None => fail adbc.Error.new(.InvalidArgument, "an option has no name") }
 }
 
-priv fn setting_int(key: u64, value: u64) -> adbc.Setting needs { std.Unsafe } fails { adbc.Error } {
+priv fn setting_int(key: u64, value: u64) -> adbc.Setting needs { arrow_cabi.Host, std.Unsafe } fails { adbc.Error } {
     adbc.Setting { key: option_name(key)?, value: std.text.show(value.to_i64()) }
 }
 
 /// Copies an option and its NUL when the caller's buffer has room, and always says how long it is.
 priv fn put_option(key: str, found: Option<str>, out: u64, len: u64) needs { std.Unsafe } fails { adbc.Error } {
     let .Some(value) = found else { fail adbc.Error.new(.NotFound, "option $key is not known") }
-    if value.len() < get<u64>(len) { let _ = put_text(out, value) }
-    put<u64>(len, value.len() + 1)
+    if value.len() < arrow_cabi.get<u64>(len) { let _ = arrow_cabi.put_text(out, value) }
+    arrow_cabi.put<u64>(len, value.len() + 1)
 }
 
 priv fn put_option_int(key: str, found: Option<str>, out: u64) needs { std.Unsafe } fails { adbc.Error } {
     let .Some(value) = found else { fail adbc.Error.new(.NotFound, "option $key is not known") }
     let n: i64 = try { std.num.parse_i64(value)? } catch { _ => fail adbc.Error.new(.InvalidArgument, "option $key is not a number") }
-    put<i64>(out, n)
+    arrow_cabi.put<i64>(out, n)
 }
 
 /// A stream callback's answer: an `errno`.
@@ -249,7 +259,7 @@ pub fn stream_get_next(stream: u64, out: u64) -> i32 { provide { Inner } { errno
 pub fn stream_get_last_error(stream: u64) -> u64 {
     provide { std.sys.Clock.Live, std.Unsafe } {
         let (failure, _) = stream_failure(stream)
-        if failure == 0 { 0 } else { get<AdbcError>(failure).message }
+        if failure == 0 { 0 } else { arrow_cabi.get<AdbcError>(failure).message }
     }
 }
 
@@ -272,7 +282,7 @@ pub fn info_release_c(stream: u64) { provide { Inner } { let _ = call(.InfoRelea
 pub fn error_from_array_stream(stream: u64, status: u64) -> u64 {
     provide { std.sys.Clock.Live, std.Unsafe } {
         let (failure, code) = stream_failure(stream)
-        if failure != 0 && status != 0 { put<u8>(status, code) }
+        if failure != 0 && status != 0 { arrow_cabi.put<u8>(status, code) }
         failure
     }
 }
@@ -288,7 +298,7 @@ pub fn error_get_detail(_error: u64, _index: i32) -> AdbcErrorDetail { AdbcError
 
 @c_fn("adbc_blood_driver_release")
 pub fn driver_release(driver: u64, _error: u64) -> u8 {
-    provide { std.Unsafe } { if driver != 0 { put<u64>(driver + 16, 0) } }
+    provide { std.Unsafe } { if driver != 0 { arrow_cabi.put<u64>(driver + 16, 0) } }
     0
 }
 
@@ -305,11 +315,19 @@ pub fn c_connection_commit(connection: u64, error: u64) -> u8 { provide { Inner 
 @c_fn("adbc_blood_connection_get_info")
 pub fn c_connection_get_info(connection: u64, codes: u64, count: u64, out: u64, error: u64) -> u8 { provide { Inner } { call(.GetInfo, error, [connection, codes, count, out, 0]) } }
 @c_fn("adbc_blood_connection_get_objects")
-pub fn c_connection_get_objects(_connection: u64, _depth: i32, _catalog: u64, _db_schema: u64, _table: u64, _table_types: u64, _column: u64, _out: u64, error: u64) -> u8 { provide { Inner } { refuse(error) } }
+pub fn c_connection_get_objects(connection: u64, depth: i32, catalog: u64, db_schema: u64, table: u64, table_types: u64, column: u64, out: u64, error: u64) -> u8 {
+    provide { Inner, arrow_cabi.Heap, std.Unsafe } {
+        let args: u64 = arrow_cabi.alloc(40)
+        arrow_cabi.put<ObjectArgs>(args, ObjectArgs { catalog, db_schema, table, table_types, column })
+        let status: u8 = call(.GetObjects, error, [connection, depth.to_i64().to_u64(), args, out, 0])
+        arrow_cabi.release_memory(args)
+        status
+    }
+}
 @c_fn("adbc_blood_connection_get_table_schema")
 pub fn c_connection_get_table_schema(connection: u64, catalog: u64, db_schema: u64, table: u64, out: u64, error: u64) -> u8 { provide { Inner } { call(.TableSchema, error, [connection, catalog, db_schema, table, out]) } }
 @c_fn("adbc_blood_connection_get_table_types")
-pub fn c_connection_get_table_types(_connection: u64, _out: u64, error: u64) -> u8 { provide { Inner } { refuse(error) } }
+pub fn c_connection_get_table_types(connection: u64, out: u64, error: u64) -> u8 { provide { Inner } { call(.TableTypes, error, [connection, out, 0, 0, 0]) } }
 @c_fn("adbc_blood_connection_init")
 pub fn c_connection_init(connection: u64, database: u64, error: u64) -> u8 { provide { Inner } { call(.ConnectionInit, error, [connection, database, 0, 0, 0]) } }
 @c_fn("adbc_blood_connection_new")
@@ -458,67 +476,67 @@ priv shareable extern service Table {
 
 /// The 29 words of ADBC 1.0.0's `AdbcDriver`. Words 0 and 1 belong to the driver and its manager.
 priv fn fill_1_0(driver: u64) needs { Table, std.Unsafe } {
-    put<u64>(driver, 0)
-    put<u64>(driver + 16, Table.driver_release().raw())
-    put<u64>(driver + 3 * 8, Table.database_init().raw())
-    put<u64>(driver + 4 * 8, Table.database_new().raw())
-    put<u64>(driver + 5 * 8, Table.database_set_option().raw())
-    put<u64>(driver + 6 * 8, Table.database_release().raw())
-    put<u64>(driver + 7 * 8, Table.connection_commit().raw())
-    put<u64>(driver + 8 * 8, Table.connection_get_info().raw())
-    put<u64>(driver + 9 * 8, Table.connection_get_objects().raw())
-    put<u64>(driver + 10 * 8, Table.connection_get_table_schema().raw())
-    put<u64>(driver + 11 * 8, Table.connection_get_table_types().raw())
-    put<u64>(driver + 12 * 8, Table.connection_init().raw())
-    put<u64>(driver + 13 * 8, Table.connection_new().raw())
-    put<u64>(driver + 14 * 8, Table.connection_set_option().raw())
-    put<u64>(driver + 15 * 8, Table.connection_read_partition().raw())
-    put<u64>(driver + 16 * 8, Table.connection_release().raw())
-    put<u64>(driver + 17 * 8, Table.connection_rollback().raw())
-    put<u64>(driver + 18 * 8, Table.statement_bind().raw())
-    put<u64>(driver + 19 * 8, Table.statement_bind_stream().raw())
-    put<u64>(driver + 20 * 8, Table.statement_execute_query().raw())
-    put<u64>(driver + 21 * 8, Table.statement_execute_partitions().raw())
-    put<u64>(driver + 22 * 8, Table.statement_get_parameter_schema().raw())
-    put<u64>(driver + 23 * 8, Table.statement_new().raw())
-    put<u64>(driver + 24 * 8, Table.statement_prepare().raw())
-    put<u64>(driver + 25 * 8, Table.statement_release().raw())
-    put<u64>(driver + 26 * 8, Table.statement_set_option().raw())
-    put<u64>(driver + 27 * 8, Table.statement_set_sql_query().raw())
-    put<u64>(driver + 28 * 8, Table.statement_set_substrait_plan().raw())
+    arrow_cabi.put<u64>(driver, 0)
+    arrow_cabi.put<u64>(driver + 16, Table.driver_release().raw())
+    arrow_cabi.put<u64>(driver + 3 * 8, Table.database_init().raw())
+    arrow_cabi.put<u64>(driver + 4 * 8, Table.database_new().raw())
+    arrow_cabi.put<u64>(driver + 5 * 8, Table.database_set_option().raw())
+    arrow_cabi.put<u64>(driver + 6 * 8, Table.database_release().raw())
+    arrow_cabi.put<u64>(driver + 7 * 8, Table.connection_commit().raw())
+    arrow_cabi.put<u64>(driver + 8 * 8, Table.connection_get_info().raw())
+    arrow_cabi.put<u64>(driver + 9 * 8, Table.connection_get_objects().raw())
+    arrow_cabi.put<u64>(driver + 10 * 8, Table.connection_get_table_schema().raw())
+    arrow_cabi.put<u64>(driver + 11 * 8, Table.connection_get_table_types().raw())
+    arrow_cabi.put<u64>(driver + 12 * 8, Table.connection_init().raw())
+    arrow_cabi.put<u64>(driver + 13 * 8, Table.connection_new().raw())
+    arrow_cabi.put<u64>(driver + 14 * 8, Table.connection_set_option().raw())
+    arrow_cabi.put<u64>(driver + 15 * 8, Table.connection_read_partition().raw())
+    arrow_cabi.put<u64>(driver + 16 * 8, Table.connection_release().raw())
+    arrow_cabi.put<u64>(driver + 17 * 8, Table.connection_rollback().raw())
+    arrow_cabi.put<u64>(driver + 18 * 8, Table.statement_bind().raw())
+    arrow_cabi.put<u64>(driver + 19 * 8, Table.statement_bind_stream().raw())
+    arrow_cabi.put<u64>(driver + 20 * 8, Table.statement_execute_query().raw())
+    arrow_cabi.put<u64>(driver + 21 * 8, Table.statement_execute_partitions().raw())
+    arrow_cabi.put<u64>(driver + 22 * 8, Table.statement_get_parameter_schema().raw())
+    arrow_cabi.put<u64>(driver + 23 * 8, Table.statement_new().raw())
+    arrow_cabi.put<u64>(driver + 24 * 8, Table.statement_prepare().raw())
+    arrow_cabi.put<u64>(driver + 25 * 8, Table.statement_release().raw())
+    arrow_cabi.put<u64>(driver + 26 * 8, Table.statement_set_option().raw())
+    arrow_cabi.put<u64>(driver + 27 * 8, Table.statement_set_sql_query().raw())
+    arrow_cabi.put<u64>(driver + 28 * 8, Table.statement_set_substrait_plan().raw())
 }
 
 /// The 29 words 1.1.0 adds.
 priv fn fill_1_1(driver: u64) needs { Table, std.Unsafe } {
-    put<u64>(driver + 29 * 8, Table.error_get_detail_count().raw())
-    put<u64>(driver + 30 * 8, Table.error_get_detail().raw())
-    put<u64>(driver + 31 * 8, Table.error_from_array_stream().raw())
-    put<u64>(driver + 32 * 8, Table.database_get_option().raw())
-    put<u64>(driver + 33 * 8, Table.database_get_option_bytes().raw())
-    put<u64>(driver + 34 * 8, Table.database_get_option_double().raw())
-    put<u64>(driver + 35 * 8, Table.database_get_option_int().raw())
-    put<u64>(driver + 36 * 8, Table.database_set_option_bytes().raw())
-    put<u64>(driver + 37 * 8, Table.database_set_option_double().raw())
-    put<u64>(driver + 38 * 8, Table.database_set_option_int().raw())
-    put<u64>(driver + 39 * 8, Table.connection_cancel().raw())
-    put<u64>(driver + 40 * 8, Table.connection_get_option().raw())
-    put<u64>(driver + 41 * 8, Table.connection_get_option_bytes().raw())
-    put<u64>(driver + 42 * 8, Table.connection_get_option_double().raw())
-    put<u64>(driver + 43 * 8, Table.connection_get_option_int().raw())
-    put<u64>(driver + 44 * 8, Table.connection_get_statistics().raw())
-    put<u64>(driver + 45 * 8, Table.connection_get_statistic_names().raw())
-    put<u64>(driver + 46 * 8, Table.connection_set_option_bytes().raw())
-    put<u64>(driver + 47 * 8, Table.connection_set_option_double().raw())
-    put<u64>(driver + 48 * 8, Table.connection_set_option_int().raw())
-    put<u64>(driver + 49 * 8, Table.statement_cancel().raw())
-    put<u64>(driver + 50 * 8, Table.statement_execute_schema().raw())
-    put<u64>(driver + 51 * 8, Table.statement_get_option().raw())
-    put<u64>(driver + 52 * 8, Table.statement_get_option_bytes().raw())
-    put<u64>(driver + 53 * 8, Table.statement_get_option_double().raw())
-    put<u64>(driver + 54 * 8, Table.statement_get_option_int().raw())
-    put<u64>(driver + 55 * 8, Table.statement_set_option_bytes().raw())
-    put<u64>(driver + 56 * 8, Table.statement_set_option_double().raw())
-    put<u64>(driver + 57 * 8, Table.statement_set_option_int().raw())
+    arrow_cabi.put<u64>(driver + 29 * 8, Table.error_get_detail_count().raw())
+    arrow_cabi.put<u64>(driver + 30 * 8, Table.error_get_detail().raw())
+    arrow_cabi.put<u64>(driver + 31 * 8, Table.error_from_array_stream().raw())
+    arrow_cabi.put<u64>(driver + 32 * 8, Table.database_get_option().raw())
+    arrow_cabi.put<u64>(driver + 33 * 8, Table.database_get_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 34 * 8, Table.database_get_option_double().raw())
+    arrow_cabi.put<u64>(driver + 35 * 8, Table.database_get_option_int().raw())
+    arrow_cabi.put<u64>(driver + 36 * 8, Table.database_set_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 37 * 8, Table.database_set_option_double().raw())
+    arrow_cabi.put<u64>(driver + 38 * 8, Table.database_set_option_int().raw())
+    arrow_cabi.put<u64>(driver + 39 * 8, Table.connection_cancel().raw())
+    arrow_cabi.put<u64>(driver + 40 * 8, Table.connection_get_option().raw())
+    arrow_cabi.put<u64>(driver + 41 * 8, Table.connection_get_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 42 * 8, Table.connection_get_option_double().raw())
+    arrow_cabi.put<u64>(driver + 43 * 8, Table.connection_get_option_int().raw())
+    arrow_cabi.put<u64>(driver + 44 * 8, Table.connection_get_statistics().raw())
+    arrow_cabi.put<u64>(driver + 45 * 8, Table.connection_get_statistic_names().raw())
+    arrow_cabi.put<u64>(driver + 46 * 8, Table.connection_set_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 47 * 8, Table.connection_set_option_double().raw())
+    arrow_cabi.put<u64>(driver + 48 * 8, Table.connection_set_option_int().raw())
+    arrow_cabi.put<u64>(driver + 49 * 8, Table.statement_cancel().raw())
+    arrow_cabi.put<u64>(driver + 50 * 8, Table.statement_execute_schema().raw())
+    arrow_cabi.put<u64>(driver + 51 * 8, Table.statement_get_option().raw())
+    arrow_cabi.put<u64>(driver + 52 * 8, Table.statement_get_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 53 * 8, Table.statement_get_option_double().raw())
+    arrow_cabi.put<u64>(driver + 54 * 8, Table.statement_get_option_int().raw())
+    arrow_cabi.put<u64>(driver + 55 * 8, Table.statement_set_option_bytes().raw())
+    arrow_cabi.put<u64>(driver + 56 * 8, Table.statement_set_option_double().raw())
+    arrow_cabi.put<u64>(driver + 57 * 8, Table.statement_set_option_int().raw())
 }
 
 /// Fills `driver` for ADBC 1.0.0 or 1.1.0, writing nothing past the end of the version asked for.
@@ -526,7 +544,8 @@ priv fn fill_1_1(driver: u64) needs { Table, std.Unsafe } {
 pub fn driver_init(version: i32, driver: u64, error: u64) -> u8 {
     if driver == 0 { return adbc.Status.InvalidArgument.code() }
     if version != 1_000_000 && version != 1_001_000 { return provide { Inner } { refuse(error) } }
-    provide { Table, std.Unsafe } {
+    provide { Table, Loader, arrow_cabi.Heap, std.Unsafe } {
+        if !stay_loaded() { return adbc.Status.Internal.code() }
         fill_1_0(driver)
         if version == 1_001_000 { fill_1_1(driver) }
     }

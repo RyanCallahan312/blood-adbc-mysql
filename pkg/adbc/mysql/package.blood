@@ -1,7 +1,8 @@
-/// `adbc.mysql`: ADBC's database, connection and statement over `pkg/mysql_adbc`, for Blood callers
-/// and for `adbc.cabi`. Everything the ADBC layer knows about MySQL is here.
+/// `adbc.mysql`: an ADBC driver for MySQL, over Blood's unaudited pre-alpha TLS. ADBC's database,
+/// connection and statement on top of `pkg/mysql_adbc`, for Blood callers and for `adbc.cabi`. Everything the ADBC layer knows about MySQL is here.
 Package {
     name: "adbc.mysql"
+    version: "0.3.0"
     src: "."
     caps: [.Clock, .Fs, .Net, .Random]
     deps: [

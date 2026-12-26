@@ -182,6 +182,8 @@ pub struct ColumnDef {
     pub kind: u8
     pub flags: u16
     pub charset: u16
+    /// How many characters a value needs at most when printed.
+    pub length: u32
     pub decimals: u8
 }
 
@@ -192,10 +194,10 @@ priv fn parse_column(b: [u8]) -> ColumnDef fails { Error } {
     let _ = read_lenenc_bytes(mut r, b)?
     if read_lenenc(mut r, b)? < 12 { fail cut_short() }
     let charset: u16 = r.u16(b)?
-    let _ = r.u32(b)?
+    let length: u32 = r.u32(b)?
     let kind: u8 = r.u8(b)?
     let flags: u16 = r.u16(b)?
-    ColumnDef { name, kind, flags, charset, decimals: r.u8(b)? }
+    ColumnDef { name, kind, flags, charset, length, decimals: r.u8(b)? }
 }
 
 @derive(Copy)

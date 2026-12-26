@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +19,15 @@
 static void sr(struct ArrowSchema *s) { s->release = NULL; }
 static void ar(struct ArrowArray *a) { a->release = NULL; }
 static struct AdbcDriver d;
-static volatile int go;
+static atomic_int go;
+
+static int open_count(void) {
+    int n = 0;
+    for (int f = 3; f < 4096; f++)
+        if (fcntl(f, F_GETFD) != -1)
+            n++;
+    return n;
+}
 static void *rel(void *p) {
     while (!go)
         ;
@@ -59,6 +68,7 @@ int main(int c, char **v) {
         OK(!d.StatementRelease(&s, &e));
         OK(!d.ConnectionRelease(&k, &e));
     }
+    int baseline = open_count();
     int n = atoi(v[3]);
     for (int i = 0; i < n; i++) {
         struct AdbcConnection k = {0};
@@ -71,20 +81,18 @@ int main(int c, char **v) {
         OK(!d.StatementExecuteQuery(&s, &r, NULL, &e));
         go = 0;
         pthread_t t;
-        pthread_create(&t, NULL, rel, &r);
+        OK(!pthread_create(&t, NULL, rel, &r));
         go = 1;
         for (volatile int z = 0; z < (i % 50) * 200; z++)
             ;
         OK(!d.ConnectionRelease(&k, &e));
         OK(!k.private_data);
-        pthread_join(t, NULL);
+        OK(!pthread_join(t, NULL));
         OK(!d.StatementRelease(&s, &e));
     }
     OK(!d.DatabaseRelease(&db, &e));
-    int socks = 0;
-    for (int f = 3; f < 4096; f++)
-        if (fcntl(f, F_GETFD) != -1)
-            socks++;
-    printf("race ok, %d descriptors left open\n", socks);
+    int remaining = open_count();
+    printf("race: %d rounds, descriptors before %d, after %d\n", n, baseline, remaining);
+    OK(remaining <= baseline);
     return 0;
 }

@@ -7,7 +7,27 @@
 | --- | --- |
 | `adbc` | Statuses, errors and option names. |
 | `adbc.mysql` | Database, connection and statement for Blood callers, and everything specific to MySQL. |
-| `adbc.cabi` | The C ABI. The only package here with `std.Unsafe`, and it does nothing else. |
+| `adbc.cabi` | The C ABI, over [`arrow_cabi`](../arrow_cabi/README.md). The only package here with `std.Unsafe`, and it does nothing else. |
+
+## Use from Blood
+
+For the Blood interface alone, add these fields to your `package.blood` and run `blood pkg lock`.
+The grants let the driver connect and read certificates through its dependencies.
+
+```blood
+deps: [
+    Dep {
+        name: "adbc.mysql"
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.3.0", path: "pkg/adbc/mysql" }
+        caps: [.Clock, .Fs, .Net, .Random]
+    }
+]
+grants: [
+    Grant { via: ["adbc.mysql", "mysql_adbc"], caps: [.Clock, .Fs, .Net, .Random] }
+    Grant { via: ["adbc.mysql", "mysql_adbc", "tls"], caps: [.Fs] }
+    Grant { via: ["adbc.mysql", "mysql_adbc", "tls.io"], caps: [.Fs, .Net] }
+]
+```
 
 ## Build and load
 
@@ -24,7 +44,8 @@ with dbapi.connect(driver="./libadbc_driver_mysql.dylib", db_kwargs={"uri": uri}
         for batch in cur.fetch_record_batch(): ...
 ```
 
-The library exports `AdbcDriverInit` for ADBC 1.0.0 and 1.1.0.
+The library exports `AdbcDriverInit` for ADBC 1.0.0 and 1.1.0. Once loaded it stays loaded until the process
+ends, even if the program unloads it: Blood runs a function in it as each thread that used it exits.
 
 ## Options
 
@@ -35,6 +56,7 @@ The library exports `AdbcDriverInit` for ADBC 1.0.0 and 1.1.0.
 | `adbc.mysql.batch_rows` | all | Rows per batch, 10,000 by default. |
 | `adbc.mysql.timeout_ms` | all | Time for a query and its rows, or for its schema alone. 0, the default, is no limit. |
 | `adbc.mysql.invalid_dates` | all | `error` (default) or `null`. |
+| `adbc.mysql.decimals` | all | `float64` (default) or `decimal128`, which is exact. |
 | `adbc.connection.autocommit`, `.readonly`, `.catalog`, `.transaction.isolation_level` | connection | As in ADBC. A catalog is a MySQL database. |
 
 ## Behaviour to know
@@ -50,18 +72,31 @@ The library exports `AdbcDriverInit` for ADBC 1.0.0 and 1.1.0.
   `ConnectionCancel` whatever the connection is running. With nothing to stop, both answer
   `ADBC_STATUS_INVALID_STATE`, so a cancel that came too early can be told from one that worked.
 - A cancelled result that had begun leaves the connection unusable.
+- If the driver traps while running a query or reading a result, it closes the socket and poller and asks the
+  server to end that session. Later calls report that the connection was lost. Releasing an unread result
+  can also take this path, even though the release callback has no status to return.
+
+## Browsing
+
+`GetObjects` shows each MySQL database as a catalog holding one schema with an empty name. Table types are
+`BASE TABLE`, `VIEW` and `SYSTEM VIEW`; the filter also takes `TABLE` for `BASE TABLE`. Name filters are
+`LIKE` patterns. Primary, unique, foreign and check constraints are listed, though MySQL doesn't say which columns a
+check uses. The ODBC type codes are NULL, and so is `xdbc_datetime_sub`; `xdbc_type_name` has MySQL's own name.
+
+It asks `INFORMATION_SCHEMA`, which shows only what the user may see and no temporary tables. A filter saves
+the server a lot of work where there are many tables.
 
 ## Not implemented
 
-These answer `ADBC_STATUS_NOT_IMPLEMENTED`: bulk ingest, Substrait, partitioned execution,
-`GetObjects`, `GetTableTypes`, statistics, `GetParameterSchema`, a SELECT over several rows of
-parameters, and parameters that are decimals, half floats, or timestamps with a time zone.
+These answer `ADBC_STATUS_NOT_IMPLEMENTED`: bulk ingest, Substrait, partitioned execution, statistics,
+`GetParameterSchema`, a SELECT over several rows of parameters, and parameters that are half floats or
+timestamps with a time zone.
 
 ## Conformance
 
 The [ADBC driver validation suite](https://github.com/adbc-drivers/validation), with expected types
-changed to the documented mapping, gives the same result on MySQL 8.0.32 and 8.4.10: 254 passed, 2
-failed, 9 failed as expected, 88 skipped.
+changed to the documented mapping, gives the same result on MySQL 8.0.32 and 8.4.10, with `DECIMAL` as
+`float64` and as `decimal128`: 277 passed, 2 failed, 8 failed as expected, 66 skipped.
 
 | Outcome | Cases | Reason |
 | --- | --- | --- |
@@ -69,11 +104,12 @@ failed, 9 failed as expected, 88 skipped.
 | Failed | `test_parameter_execute` | A SELECT over several rows of parameters. |
 | Expected | `timestamptz` parameters (4) | A `DATETIME` has no zone to compare one with, so they are refused. |
 | Expected | `time_ns`, `timestamp_ns` parameters | The values are finer than a microsecond: refused, not rounded. |
-| Expected | `decimal`, `float16` parameters | Not implemented. |
+| Expected | `float16` parameters | Not implemented. |
 | Expected | `test_parameter_schema` | `GetParameterSchema` is not implemented. |
 | Skipped | `uint64` (5) | Values above the `int64` maximum, which must be errors here. Tested separately. |
 | Skipped | Ingest (58) | Out of scope. |
-| Skipped | Catalogs, statistics, setting the current catalog or schema (25) | Out of scope, or MySQL has no such thing. |
+| Skipped | Statistics, and setting the current schema (3) | Out of scope, or MySQL has no such thing. |
 
-Changed types: `DECIMAL` and `FLOAT` are `float64`, every integer is `int64`, times are in
+Changed types: `FLOAT` is `float64`, `DECIMAL` is `float64` or `decimal128` where the suite wants
+`decimal64`, every integer is `int64`, times are in
 microseconds with no zone, and JSON is plain text.

@@ -57,6 +57,10 @@ priv fn set_query_option(mut o: mysql_adbc.QueryOptions, s: adbc.Setting) -> boo
         o.invalid_dates = if s.value == "error" { .Error } else if s.value == "null" { .Null } else {
             fail bad("option ${s.key} must be 'error' or 'null'")
         }
+    } else if s.key == "adbc.mysql.decimals" {
+        o.decimals = if s.value == "float64" { .Float64 } else if s.value == "decimal128" { .Decimal128 } else {
+            fail bad("option ${s.key} must be 'float64' or 'decimal128'")
+        }
     } else {
         return false
     }
@@ -181,6 +185,7 @@ priv fn get_query_option(o: mysql_adbc.QueryOptions, key: str) -> Option<str> {
     if key == "adbc.mysql.batch_rows" { return .Some(std.text.show(o.batch_rows)) }
     if key == "adbc.mysql.timeout_ms" { return .Some(std.text.show(o.timeout_ms)) }
     if key == "adbc.mysql.invalid_dates" { return .Some(if o.invalid_dates is .Error { "error" } else { "null" }) }
+    if key == "adbc.mysql.decimals" { return .Some(if o.decimals is .Float64 { "float64" } else { "decimal128" }) }
     .None
 }
 
@@ -247,7 +252,7 @@ pub fn Connection.next(mut c: Connection) -> Option<arrow.RecordBatch> needs { m
 }
 
 pub const DRIVER_NAME: str = "Blood ADBC driver for MySQL"
-pub const DRIVER_VERSION: str = "0.1.0"
+pub const DRIVER_VERSION: str = "0.3.0"
 
 /// Names and versions, by `adbc.INFO_*` code.
 pub fn Connection.info(c: Connection) -> Vec<(u32, str)> {
@@ -275,6 +280,9 @@ pub fn Connection.give_way(mut c: Connection) needs { mysql_adbc.Host } fails { 
 pub fn Connection.drain(mut c: Connection) needs { mysql_adbc.Host } fails { adbc.Error } {
     try { c.conn.drain()? } catch { e => fail to_adbc(e) }
 }
+
+/// The socket under the connection. It stays the connection's own, to close with it.
+pub fn Connection.raw_fd(c: Connection) -> i32 { c.conn.raw_fd() }
 
 pub fn Connection.canceller(c: Connection) -> mysql_adbc.Canceller { c.conn.canceller() }
 

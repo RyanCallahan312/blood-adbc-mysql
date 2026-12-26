@@ -9,7 +9,7 @@ like that in draft, in [#1025](https://github.com/anomalyco/blood/pull/1025) and
 [#1232](https://github.com/anomalyco/blood/pull/1232), as `mysql` and `sql.mysql`. The names here don't
 clash with those.
 
-There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.23,
+There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.24,
 unpatched.
 
 **The same work as a pull request against Blood's own tree:
@@ -18,7 +18,8 @@ unpatched.
 | Package | What it is |
 | --- | --- |
 | [`pkg/mysql_adbc`](pkg/mysql_adbc/README.md) | MySQL's protocol, decoded straight into Arrow: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
-| [`pkg/adbc`](pkg/adbc/README.md) | ADBC's vocabulary (`adbc`), the MySQL driver (`adbc.mysql`), and the C ABI (`adbc.cabi`), the only package that holds `std.Unsafe`. |
+| [`pkg/adbc`](pkg/adbc/README.md) | ADBC's vocabulary (`adbc`), the MySQL driver (`adbc.mysql`), and the C ABI (`adbc.cabi`). |
+| [`pkg/arrow_cabi`](pkg/arrow_cabi/README.md) | The Arrow C data and stream interfaces for any Blood library, ADBC or not. It and `adbc.cabi` are the only packages that hold `std.Unsafe`. |
 
 > [!WARNING]
 > This is early. TLS and password encryption rest on Blood's own `pkg/tls` and `std.crypto`, which are
@@ -26,7 +27,7 @@ unpatched.
 
 ## Try it
 
-With [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Clang:
+With [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24) and Clang:
 
 ```sh
 git clone https://github.com/RyanCallahan312/blood-adbc-mysql && cd blood-adbc-mysql
@@ -52,7 +53,7 @@ TLS packages read certificates and use the network:
 deps: [
     Dep {
         name: "mysql_adbc"
-        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.2.0", path: "pkg/mysql_adbc" }
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.3.0", path: "pkg/mysql_adbc" }
         caps: [.Clock, .Fs, .Net, .Random]
     }
 ]
@@ -73,10 +74,11 @@ while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 
 ## Does it work?
 
-All of this passed for v0.2.0 against MySQL 8.0.32 and 8.4.10 on macOS arm64, and on Linux x86_64 for
-v0.1.0, which differs only in package names. One command runs it on your machine:
+We tested v0.3.0 on macOS arm64 against MySQL 8.0.32 and 8.4.10. Two conformance cases still fail.
+Run the Blood tests and the live suite with:
 
 ```sh
+blood test pkg
 tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 ```
 
@@ -87,21 +89,23 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 | Connections cut or stalled partway | A result cut short is always an error, never a short answer. |
 | 400 cancels at random moments | Each one stops its query on the server, or says that it came too early. |
 | 2,000 releases of a connection racing its open stream, from C | No crash and no leaked descriptor. |
-| The [ADBC driver validation suite](https://github.com/adbc-drivers/validation) | 254 passed, 2 failed, 9 failed as expected, 88 skipped. [Each one is explained](pkg/adbc/README.md#conformance). |
+| Unloading the library while a thread that used it is alive | No crash when that thread ends. |
+| Forced failures in execution, fetching and stream release | The server session ends, other connections go on, and 20 repeated failures leave no extra descriptors. |
+| The [ADBC driver validation suite](https://github.com/adbc-drivers/validation) | 277 passed, 2 failed, 8 failed as expected, 66 skipped, with `DECIMAL` as `float64` and again as `decimal128`. [Each one is explained](pkg/adbc/README.md#conformance). |
 
 ## Is it fast?
 
 `bench/run.sh` reads 2,000,000 rows of 13 columns into Arrow over plain TCP, from MySQL 8.4.10. Medians of
-9 alternating runs:
+9 alternating runs during v0.3.0 development:
 
 | Connections | This driver | ConnectorX 0.4.6 | Client CPU |
 | --- | --- | --- | --- |
-| 1 | 1.59M rows/s | 1.67M | 0.28 s against 0.79 s |
-| 8 | 1.82M | 1.57M | 0.30 s against 1.07 s |
-| 32 | 2.12M | 1.87M | 0.33 s against 1.29 s |
+| 1 | 1.14M rows/s | 1.14M | 0.34 s against 0.89 s |
+| 8 | 1.76M | 1.71M | 0.35 s against 1.07 s |
+| 32 | 2.07M | 2.06M | 0.37 s against 1.19 s |
 
-The server is the bottleneck here, so the CPU column says more than the rows. This was an 18-core Mac busy
-with other work, which slows both. [DECISIONS.md](pkg/mysql_adbc/DECISIONS.md#speed) has more, including what the
+Throughput was similar. The Blood driver used 31–38% as much client CPU time on this 18-core Mac,
+which was also running other work. [DECISIONS.md](pkg/mysql_adbc/DECISIONS.md#speed) has more, including what the
 client does when no server holds it back.
 
 ## For Blood's maintainers
@@ -110,8 +114,9 @@ Blood doesn't take outside pull requests, so this is a working demonstration ins
 stock release, that you can clone and run. I'd like to see them in Blood itself, and you're welcome to
 them under the MIT license.
 
-- **They fit the tree as they are.** `pkg/mysql_adbc` and `pkg/adbc` have the paths, manifests and style they
-  would have there. To move them, copy both folders and drop `source: .Blood` from their manifests.
+- **They fit the tree as they are.** The packages have the manifests and style they would have there. To
+  move them, copy the folders and drop `source: .Blood`. `arrow_cabi` would be `arrow.cabi`: Blood keeps names
+  under `arrow.` for itself.
 - **An in-tree version exists**, rebased on `dev` and passing `blood check`, `blood lint` and
   `tools/kaizen-check --strict`: [RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).
 - **Two things get better in the tree**, because they need code that packages outside can't reach:
@@ -124,9 +129,9 @@ them under the MIT license.
 
 ## Limits
 
-It is built for reading. Bulk ingest, Substrait, partitioned execution and catalog browsing
-(`GetObjects`) answer `ADBC_STATUS_NOT_IMPLEMENTED`. `DECIMAL` becomes `float64`, which keeps about 15
-digits. Each package's README has the full list.
+It is built for reading. Bulk ingest, Substrait and partitioned execution answer
+`ADBC_STATUS_NOT_IMPLEMENTED`. `DECIMAL` becomes `float64`, which keeps about 15 digits, unless you ask for
+`decimal128`. Each package's README has the full list.
 
 ## Licence
 

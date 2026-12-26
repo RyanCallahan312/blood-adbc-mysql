@@ -803,6 +803,61 @@ priv fn fail_after_a_row(listener: std.os.Fd) -> bool needs { std.sys.Net } fail
     served && silent
 }
 
+test "a statement the server wants prepared again runs, and only once" {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
+        let (listener, config) = listening()?
+        let (used, served): (Result<(), Error>, bool) = scope {
+            let script = fork { (try reprepare(listener)) is .Ok(true) }
+            let used: Result<(), Error> = try { reprepare_client(config)? }
+            (used, passed(move script))
+        }
+        std.sys.Net.close_quiet(move listener)
+        assert used is .Ok(_)
+        assert served
+    }
+}
+
+priv fn reprepare_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
+    let c = Conn.connect(config)?
+    defer c.close()
+    let _ = c.query("SELECT n", [], QueryOptions {})?
+    assert c.next_batch()? is .Some(_)
+    assert c.next_batch()? is .None
+    // Twice in a row is the server's last word, and a procedure may already have begun.
+    for sql in ["SELECT n", "CALL p()"] {
+        assert (try c.query(sql, [], QueryOptions {})) is .Err(.Server(e)) && e.code == ER_NEED_REPREPARE
+        assert !c.is_broken()
+    }
+}
+
+/// Hears a query prepared and executed, and refuses it with 1615.
+priv fn Peer.wants_it_again(mut p: Peer) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let prepared: Vec<u8> = p.hear()?
+    p.say_prepared()?
+    let _ = p.hear()?
+    p.say_err(1, ER_NEED_REPREPARE)?
+    prepared[0] == COM_STMT_PREPARE && p.hears_close_statement()?
+}
+
+priv fn reprepare(listener: std.os.Fd) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let p: Peer = peer_accept(listener)?
+    defer p.leave()
+    let again: bool = p.wants_it_again()?
+    let served: bool = p.serve_query()?
+    p.say_row(3, 1)?
+    p.say_end(4)?
+    let closed: bool = p.hears_close_statement()?
+    let twice: bool = p.wants_it_again()? && p.wants_it_again()?
+    let called: bool = p.wants_it_again()?
+    let quit: Vec<u8> = p.hear()?
+    again && served && closed && twice && called && quit[0] == COM_QUIT
+}
+
+test "only a statement that can't have begun is prepared again" {
+    for sql in ["SELECT 1", " \n insert into t values (1)", "(SELECT 1)", "WITH a AS (SELECT 1) SELECT * FROM a", "callable"] { assert runs_once(sql) }
+    for sql in ["CALL p()", " call p()", "/* x */ CALL p()", "-- x\nCALL p()", "# x\nCALL p()", "", "CALL(1)"] { assert !runs_once(sql) }
+}
+
 priv layer SlowDns: std.sys.Dns needs { std.sys.Clock } {
     fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
         std.time.sleep(std.time.millis(40))

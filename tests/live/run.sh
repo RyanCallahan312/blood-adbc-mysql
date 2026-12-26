@@ -42,13 +42,18 @@ uv pip install -q -p .cache/conformance ./.cache/validation numpy==2.5.5
 py=$here/.cache/venv/bin/python
 
 step "sessions and values"
-"$py" -m pytest -q test_values.py test_session.py
+"$py" -m pytest -q test_values.py test_session.py test_objects.py
+
+step "a driver that fails on purpose"
+./trap.sh "$here/.cache/trap.$ext"
+ADBC_DRIVER=$here/.cache/trap.$ext "$py" -m pytest -q test_trap.py
 
 step "the C ABI, called from C"
 uri="mysql://root:synthetic-root@localhost:$MYSQL_PORT/fixture?tls_ca_file=$here/certs/ca.pem"
-for t in capi_test race_test; do cc -D_GNU_SOURCE -O1 -o ".cache/$t" "c/$t.c" -ldl -lpthread; done
+for t in capi_test race_test unload_test; do cc -D_GNU_SOURCE -O1 -o ".cache/$t" "c/$t.c" -ldl -lpthread; done
 .cache/capi_test "$ADBC_DRIVER" "$uri"
 .cache/race_test "$ADBC_DRIVER" "$uri" 2000
+.cache/unload_test "$ADBC_DRIVER"
 
 step "cancels at random moments"
 "$py" cancel_stress.py 400
@@ -56,7 +61,11 @@ step "cancels at random moments"
 step "ADBC conformance"
 export MYSQL_DSN="mysql://root:synthetic-root@localhost:$MYSQL_PORT/db?tls_ca_file=$here/certs/ca.pem"
 export VALIDATION_QUERIES=$here/.cache/queries/go/validation/queries/mysql
-(cd conformance && ../.cache/conformance/bin/python -m pytest tests -q --tb=line -p no:cacheprovider --junitxml=../.cache/conformance.xml >../.cache/conformance.txt 2>&1) || true
-"$py" conformance/check.py .cache/conformance.xml || { tail -40 .cache/conformance.txt; exit 1; }
+for decimals in float64 decimal128; do
+    echo "decimals as $decimals"
+    rm -f .cache/conformance.xml
+    (cd conformance && DECIMALS=$decimals ../.cache/conformance/bin/python -m pytest tests -q --tb=line -p no:cacheprovider --junitxml=../.cache/conformance.xml >../.cache/conformance.txt 2>&1) || { rc=$?; if [ "$rc" != 1 ]; then tail -40 .cache/conformance.txt; exit "$rc"; fi; }
+    "$py" conformance/check.py .cache/conformance.xml || { tail -40 .cache/conformance.txt; exit 1; }
+done
 
-step "all passed on MySQL $MYSQL_VERSION"
+step "checks complete on MySQL $MYSQL_VERSION (two known conformance failures)"

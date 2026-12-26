@@ -9,6 +9,8 @@ pub enum Param {
     Double(f64)
     Text(str)
     Bytes(Vec<u8>)
+    /// A decimal number written out, such as `-12.50`.
+    Decimal(str)
     /// Days since 1970-01-01.
     Date(i32)
     /// Microseconds since 1970-01-01T00:00:00, with no time zone.
@@ -44,6 +46,7 @@ priv fn param_type(p: Param) -> u16 {
         .Double(_) => 0x05
         .Text(_) => 0xfd
         .Bytes(_) => 0xfc
+        .Decimal(_) => 0xf6
         .Date(_) => 0x0a
         .DateTime(_) => 0x0c
         .Time(_) => 0x0b
@@ -56,7 +59,7 @@ priv fn push_param(mut out: std.bytes.Bytes, p: Param) fails { Error } {
         .Int(v) => out.push_u64_le(v.to_u64())
         .UInt(v) => out.push_u64_le(v)
         .Double(v) => out.push_u64_le(v.to_bits())
-        .Text(v) => {
+        .Text(v) | .Decimal(v) => {
             push_lenenc(mut out, v.len())
             out.push_str(v)
         }

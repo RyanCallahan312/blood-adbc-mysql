@@ -7,11 +7,16 @@ namespace mysql_adbc
 pub enum TlsMode { Disabled, Required }
 
 @derive(Copy, Eq, Show)
-pub enum Compression { None, Zlib, Zstd }
+pub enum Compression { Uncompressed, Zlib, Zstd }
 
 /// What to do with `0000-00-00` and other dates that aren't on the calendar.
 @derive(Copy, Eq, Show)
 pub enum InvalidDates { Error, Null }
+
+/// What a `DECIMAL` becomes. `Float64` keeps about 15 digits. `Decimal128` keeps every digit, and a value
+/// of more than 38 is an error.
+@derive(Copy, Eq, Show)
+pub enum Decimals { Float64, Decimal128 }
 
 pub struct Config {
     pub host: str = "127.0.0.1"
@@ -26,7 +31,7 @@ pub struct Config {
     pub tls_ca_file: str = ""
     /// The name the certificate must carry, when it isn't `host`.
     pub tls_server_name: str = ""
-    pub compression: Compression = .None
+    pub compression: Compression = .Uncompressed
     /// A PEM file holding the server's RSA public key. Lets full authentication encrypt the
     /// password on plain TCP. The key must come from somewhere trusted, so the driver never asks
     /// the server for it over the connection it is meant to protect.
@@ -82,7 +87,7 @@ pub fn Config.set(mut c: Config, key: str, value: str) -> bool fails { Error } {
     } else if key == "tls_cert_file" || key == "tls_key_file" {
         fail .Unsupported("client certificates")
     } else if key == "compression" {
-        c.compression = if value == "none" { .None } else if value == "zlib" { .Zlib } else if value == "zstd" { .Zstd } else {
+        c.compression = if value == "none" { .Uncompressed } else if value == "zlib" { .Zlib } else if value == "zstd" { .Zstd } else {
             fail .Config("compression must be 'none', 'zlib' or 'zstd'")
         }
     } else if key == "server_public_key_file" {

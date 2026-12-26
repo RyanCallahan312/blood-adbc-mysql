@@ -33,7 +33,7 @@ priv fn recorded_defs() -> Vec<ColumnDef> fails { Error, std.Malformed } {
 /// Runs `bytes` through a fresh result `step` bytes at a time. Answers the batches, and whether
 /// the result ended.
 priv fn feed(defs: [ColumnDef], bytes: [u8], step: u64, batch: u64) -> (Vec<arrow.RecordBatch>, bool) fails { Error } {
-    let rows: Rows = rows_new(defs, batch, .Error)?
+    let rows: Rows = rows_new(defs, batch, .Error, .Float64)?
     let p: Inbox = inbox_with(13, "")
     let out: Vec<arrow.RecordBatch> = []
     let at: u64 = 0
@@ -62,11 +62,13 @@ priv fn packet(sequence: u8, payload: [u8]) -> std.bytes.Bytes {
     out
 }
 
-priv fn def(kind: u8, flags: u16, charset: u16) -> ColumnDef { ColumnDef { name: "c", kind, flags, charset, decimals: 31 } }
+priv fn def(kind: u8, flags: u16, charset: u16) -> ColumnDef { ColumnDef { name: "c", kind, flags, charset, length: 20, decimals: 31 } }
 
 /// Decodes one row holding one non-NULL value.
-priv fn decode_one(move d: ColumnDef, value: [u8], dates: InvalidDates) -> arrow.RecordBatch fails { Error } {
-    let rows: Rows = rows_new([d], 1, dates)?
+priv fn decode_one(move d: ColumnDef, value: [u8], dates: InvalidDates) -> arrow.RecordBatch fails { Error } { decode_one_as(move d, value, dates, .Float64)? }
+
+priv fn decode_one_as(move d: ColumnDef, value: [u8], dates: InvalidDates, decimals: Decimals) -> arrow.RecordBatch fails { Error } {
+    let rows: Rows = rows_new([d], 1, dates, decimals)?
     let payload = std.bytes.Bytes.new()
     payload.push_u16_le(0)
     payload.push_bytes(value)
@@ -193,6 +195,45 @@ test "a date off the calendar fails, or is NULL only when asked" {
     assert (try decode_one(def(0x0b, 0, 63), b"\x08\x01\x00\x00\x00\x00\x01\x00\x00", .Error)) is .Err(.Value(_))
 }
 
+/// A DECIMAL(`precision`, `scale`) decoded exactly, as its low and high halves.
+priv fn exact(text: str, precision: u32, scale: u8) -> (u64, i64) fails { Error } {
+    let d = ColumnDef { length: precision + 1 + (if scale > 0 { 1 } else { 0 }), decimals: scale, ..def(0xf6, 0, 63) }
+    let value = std.bytes.Bytes.new()
+    push_lenenc(mut value, text.len())
+    value.push_str(text)
+    let b = decode_one_as(move d, value.view_of(), .Error, .Decimal128)?
+    match b.column(0) { .Primitive(a) => a.decimal128_at(0), _ => fail .Protocol("not a decimal") }
+}
+
+test "an exact DECIMAL keeps every digit, and too many are an error" {
+    assert exact("12.345", 10, 3)? == (12_345, 0)
+    assert exact("-12.345", 10, 3)? == (0u64.wrapping_sub(12_345), -1)
+    assert exact("0.00", 5, 2)? == (0, 0) && exact("-0.01", 5, 2)? == (std.u64.MAX, -1)
+    // Fewer places than the column has still count in its unit.
+    assert exact("7", 10, 2)? == (700, 0) && exact("7.5", 10, 2)? == (750, 0)
+    // 2^64, and its negative, whose low half is 0.
+    assert exact("18446744073709551616", 20, 0)? == (0, 1) && exact("-18446744073709551616", 20, 0)? == (0, -1)
+    assert exact("99999999999999999999999999999999999999", 38, 0)? == (0x098a_223f_ffff_ffff, 0x4b3b_4ca8_5a86_c47a)
+    assert exact("00000000000000000000000000000000000000000001.5", 65, 1)? == (15, 0)
+    assert (try exact("100000000000000000000000000000000000000", 65, 0)) is .Err(.Value(_))
+    assert (try exact("1000", 3, 0)) is .Err(.Value(_))
+    for bad in ["", "-", ".", "-.", "1.", "1.234", "1e5", "+1", "1..2"] { assert (try exact(bad, 10, 2)) is .Err(.Protocol(_)) }
+}
+
+test "a DECIMAL's type comes from its declaration" {
+    let defs: [ColumnDef; 4] = [
+        ColumnDef { length: 12, decimals: 2, ..def(0xf6, 0, 63) }, ColumnDef { length: 10, decimals: 0, ..def(0xf6, 0x20, 63) },
+        ColumnDef { length: 67, decimals: 30, ..def(0xf6, 0, 63) }, ColumnDef { length: 0, decimals: 4, ..def(0xf6, 0, 63) },
+    ]
+    let want: [(u8, i8); 4] = [(10, 2), (10, 0), (38, 30), (4, 4)]
+    let exact = schema_of(defs, .Decimal128)?
+    let rounded = schema_of(defs, .Float64)?
+    for i in 0..4 {
+        assert exact.fields[i].data_type == arrow.DataType.Decimal128 { precision: want[i].0, scale: want[i].1 }
+        assert rounded.fields[i].data_type == arrow.DataType.Float64
+    }
+}
+
 test "text must be UTF-8 and binary need not be" {
     assert (try decode_one(def(0xfd, 0, 255), b"\x01\xff", .Error)) is .Err(.Value(_))
     assert decode_one(def(0xfd, 0, 63), b"\x01\xff", .Error)?.column(0).null_count() == 0
@@ -252,11 +293,14 @@ test "the greeting is read, and a cut or older one is refused" {
     assert (try parse_greeting(b"\xff\x10\x04Too many connections", false)) is .Err(.Server(_))
 }
 
-test "a time parameter keeps its sign and days, and refuses what the server would clamp" {
+test "a decimal parameter is sent as written, and a time one as the server would keep it" {
     let out = std.bytes.Bytes.new()
     push_param(mut out, .Time(-(DAY_US + 3_723_000_004)))?
     let want: Vec<u8> = [12, 1, 1, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0]
     assert out.into_vec() == want
+    let price = std.bytes.Bytes.new()
+    push_param(mut price, .Decimal("-1.50"))?
+    assert price.into_vec() == std.bytes.of_str("\x05-1.50") && param_type(.Decimal("1")) == 0xf6
     let more = std.bytes.Bytes.new()
     let refused: Result<(), Error> = try { push_param(mut more, .Time(MAX_TIME_US + 1))? }
     assert refused is .Err(.Value(_))

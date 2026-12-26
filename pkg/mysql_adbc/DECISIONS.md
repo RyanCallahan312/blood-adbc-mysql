@@ -1,6 +1,6 @@
 # Decisions
 
-Status: normative for `pkg/mysql_adbc` and `pkg/adbc`. Evidence comes from MySQL 8.0.32 and 8.4.10.
+Status: normative for `pkg/mysql_adbc`, `pkg/adbc` and `pkg/arrow_cabi`. Evidence comes from MySQL 8.0.32 and 8.4.10.
 
 ## Spikes
 
@@ -33,14 +33,33 @@ That encryption belongs in `pkg/tls`, next to a constant-time power that is priv
 `tls.rsa_modpow` may take a time that depends on its input. The input is the padded password, masked
 with a fresh random seed on every login, so timings of two logins don't describe the same number.
 
-## The C ABI is one package
+## The C boundary is two packages
 
-`adbc.cabi` alone holds `std.Unsafe`, because C allocates the ADBC and Arrow structs. Two traps:
+C allocates the ADBC and Arrow structs, so the code that fills them needs `std.Unsafe`. The Arrow half,
+`arrow_cabi`, has nothing to do with ADBC or MySQL, so any other library can use it. `adbc.cabi` is the rest.
+Two traps for anyone writing an export:
 
 - A NULL passed to a `std.ffi.MutPtr` parameter made a `@c_fn` answer 0, which means OK, without
   running. Pointers C may leave NULL are declared `u64` and checked.
 - An export that traps also answers 0. Bodies run in an inner export that answers 1 on success, and
   anything else becomes an error.
+
+## A failure inside the driver costs one connection
+
+A trap skips cleanup. The server may keep a transaction and its locks, and closing the connection can
+wait for a call that will never return. The driver keeps the socket descriptor, a handle to the poller and
+a way to send `KILL` outside the session. Only the thread that claimed the session can mark it lost. That
+thread closes the socket and poller, then asks the server to end the session. Other connections can go on.
+
+Closing just the socket leaked one descriptor per trap. The poller now lives in its own handle, borrowed
+only while waiting for I/O. In the live regression, 20 forced failures during execution and fetching leave
+the open descriptor count unchanged. A separate test forces a failure while releasing an unread result.
+
+## The library stays loaded
+
+Blood registers a function to run as each thread that used it exits. If the program has unloaded the library
+by then, the thread jumps into memory that is gone. On Linux that crashed the process. `AdbcDriverInit`
+therefore reopens the library with `RTLD_NODELETE`, as Blood's own SQLite build does.
 
 ## The name says what it is for
 
@@ -52,6 +71,10 @@ general client that returns rows of values and serves `sql.Db`.
 | Choice | Why |
 | --- | --- |
 | Every field is nullable | MySQL's NOT NULL flag describes the source column, not what an outer join makes of it. |
+| `DECIMAL` is `float64` unless asked for `decimal128` | It is what plotting and statistics want, and it was the first version's answer. Exactness is one option away. |
+| A `DECIMAL` wider than 38 digits is declared as 38, and a value that needs more fails | Such columns are mostly sums, whose declared width is far more than their values use. `pkg/arrow` has no `decimal256`. |
+| Retry error 1615 once before a result, except for `CALL` or a leading comment | A procedure can raise it after making changes. Even an executable comment could hide a call. |
+| `GetObjects` leaves the ODBC type codes NULL | They would be guesses: MySQL has no such codes, and `xdbc_type_name` has its own name. |
 | `TIME` is `time64[us]`, and fails outside one day | Matches the reference driver. Arrow's type is a time of day; MySQL's is a duration to 838 hours. |
 | `BIT`, `GEOMETRY` and `VECTOR` are Binary; `JSON`, `ENUM` and `SET` are Utf8 | The bytes MySQL sends, unchanged. |
 | A failed or closed session sends `KILL` on a second connection; cancelling and `finish` send `KILL QUERY` | Closing a socket does not stop a query that isn't writing to it, and `KILL QUERY` does not wake one blocked writing to a dead network. |
@@ -65,7 +88,7 @@ general client that returns rows of values and serves `sql.Db`.
 
 ## Speed
 
-Measured on 2,000,000 rows of 13 columns (integers, `FLOAT`, `DOUBLE`, `DECIMAL`, text, dates), read
+Earlier baseline, before the v0.3.0 changes: 2,000,000 rows of 13 columns (integers, `FLOAT`, `DOUBLE`, `DECIMAL`, text, dates), read
 into Arrow over plain TCP. Medians of 15 runs, alternating clients, against MySQL in Docker on an
 18-core Mac that was busy with other work, before the packages moved to this repository.
 
@@ -98,6 +121,8 @@ Each of these would be a `pain` issue in Blood's own tree.
   into an `@export` that can hold `std.Unsafe`.
 - Methods on a `priv` type don't resolve from another file of the same package, so those are free
   functions here.
+- A `cdylib` can't be unloaded safely while a thread that has used it is alive
+  ([#2472](https://github.com/anomalyco/blood/issues/2472)).
 - `std.sys.Dns.resolve` takes no deadline, and a blocked thread can't be left behind, so a name lookup
   can outlast `connect_timeout_ms`.
 - `std.sys.Unix` has no connect that doesn't block, though `std.os.unix_connect_nonblocking` exists. Using

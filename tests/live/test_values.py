@@ -466,3 +466,54 @@ def test_info(port):
     with connect(port) as c:
         i = c.adbc_get_info()
         assert i["vendor_name"] == "MySQL" and i["vendor_version"] == VERSION and i["driver_adbc_version"] == 1001000 and i["driver_name"]
+
+
+EXACT = {"adbc.mysql.decimals": "decimal128"}
+
+
+def test_exact_decimals(table):
+    with connect(table, "", **EXACT) as c, c.cursor() as k:
+        k.execute("SELECT id, n, n0, n65, n * 3 p, SUM(n) OVER () s, -n0 m, AVG(n0) OVER () a FROM every ORDER BY id")
+        got = k.fetch_arrow_table()
+        got.validate(full=True)
+    kinds = [str(got.schema.field(i).type) for i in range(1, 8)]
+    assert kinds[:3] == ["decimal128(30, 10)", "decimal128(10, 0)", "decimal128(38, 30)"], kinds
+    r = official(table)
+    k = r.cursor()
+    k.execute("SELECT id, n, n0, n65, n * 3 p, SUM(n) OVER () s, -n0 m, AVG(n0) OVER () a FROM every ORDER BY id")
+    want = k.fetchall()
+    r.close()
+    assert [tuple(row.values()) for row in got.to_pylist()] == want
+    with connect(table, "", **EXACT) as c, c.cursor() as k:
+        assert k.adbc_execute_schema("SELECT * FROM every").field("n").type == pa.decimal128(30, 10)
+
+
+def test_exact_decimals_past_38_digits(port):
+    with connect(port, "", **EXACT) as c, c.cursor() as k:
+        k.execute("SELECT CAST(? AS DECIMAL(65,0)) v", parameters=("9" * 38,))
+        assert k.fetchone() == (decimal.Decimal("9" * 38),)
+        k.execute("SELECT CAST(? AS DECIMAL(65,0)) v", parameters=("1" + "0" * 38,))
+        with pytest.raises(adbc_driver_manager.Error, match="more digits"):
+            k.fetchall()
+
+
+def test_decimal_option(port):
+    with connect(port) as c, c.cursor() as k:
+        k.adbc_statement.set_options(**EXACT)
+        k.execute("SELECT 1.50 v")
+        assert k.fetchone() == (decimal.Decimal("1.50"),)
+        with pytest.raises(adbc_driver_manager.Error, match="float64"):
+            k.adbc_statement.set_options(**{"adbc.mysql.decimals": "exact"})
+
+
+def test_decimal_params(port):
+    values = ["0", "0.00", "-1.50", "123456789012345678.901234567890", "9" * 38, "-0." + "0" * 29 + "1", "1E+5"]
+    with connect(port, "", **EXACT) as c, c.cursor() as k:
+        for v in map(decimal.Decimal, values):
+            k.execute("SELECT CAST(? AS DECIMAL(65,30)) = CAST('%s' AS DECIMAL(65,30))" % format(v, "f"), parameters=(v,))
+            assert k.fetchone() == (1,), v
+        # As a number, not as text: MySQL would compare text with a DECIMAL as two doubles.
+        k.execute("SELECT 12345678901234567891 = ?", parameters=(decimal.Decimal("12345678901234567890"),))
+        assert k.fetchone() == (0,)
+        with pytest.raises(adbc_driver_manager.Error, match="more places"):
+            k.execute("SELECT ?", parameters=(decimal.Decimal("0." + "0" * 30 + "1"),))

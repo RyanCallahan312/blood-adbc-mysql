@@ -27,4 +27,7 @@ for name in failed:
     print(f"  {name}: {KNOWN.get(name, 'UNEXPECTED: ' + failed[name])}")
 for name in KNOWN.keys() - failed.keys():
     print(f"  {name}: passes now, so take it off the list")
-sys.exit(failed.keys() != KNOWN.keys() or tally["passed"] < 200)
+expected = {"passed": 277, "failed": len(KNOWN), "failed as expected": 8, "skipped": 66}
+if tally != expected:
+    print(f"  unexpected conformance counts (expected {expected})")
+sys.exit(failed.keys() != KNOWN.keys() or tally != expected)

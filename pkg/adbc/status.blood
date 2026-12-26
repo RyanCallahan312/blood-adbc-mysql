@@ -87,3 +87,18 @@ pub fn parse_flag(s: Setting) -> bool fails { Error } {
     if s.value == "false" { return false }
     fail Error.new(.InvalidArgument, "option ${s.key} must be 'true' or 'false'")
 }
+
+/// How far down `ConnectionGetObjects` looks.
+@derive(Copy, Eq, Show)
+pub enum Depth { Catalogs, DbSchemas, Tables, Columns }
+
+/// What to look for. A name can hold `%` and `_`, as in SQL's `LIKE`. `None` finds everything.
+pub struct ObjectFilter {
+    pub depth: Depth = .Columns
+    pub catalog: Option<str> = .None
+    pub db_schema: Option<str> = .None
+    pub table: Option<str> = .None
+    /// Exact table types. Empty finds every type.
+    pub table_types: Vec<str> = []
+    pub column: Option<str> = .None
+}
