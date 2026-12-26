@@ -1,7 +1,5 @@
 # MySQL and ADBC for Blood
 
-[![ci](https://github.com/RyanCallahan312/blood-adbc-mysql/actions/workflows/ci.yml/badge.svg)](https://github.com/RyanCallahan312/blood-adbc-mysql/actions/workflows/ci.yml)
-
 A MySQL 8 client written entirely in [Blood](https://github.com/anomalyco/blood), and an
 [ADBC](https://arrow.apache.org/adbc/) 1.1.0 driver on top of it. Query results stream as Arrow record
 batches, to Blood programs and, through a C ABI, to anything that loads ADBC drivers, such as Python.
@@ -70,8 +68,8 @@ while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 
 ## Does it work?
 
-CI runs all of this on every push, against MySQL 8.0.32 and 8.4.10. One command does the same on your
-machine:
+All of this passed for v0.1.0 against MySQL 8.0.32 and 8.4.10, on Linux x86_64 and macOS arm64. One command
+runs it on your machine:
 
 ```sh
 tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
