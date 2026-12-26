@@ -23,7 +23,7 @@ pinned() { # URL COMMIT DIRECTORY
 
 step "build the driver"
 mkdir -p "$repo/build"
-(cd "$repo" && blood build adbc.cabi --emit cdylib -o "$ADBC_DRIVER")
+(cd "$repo" && blood pkg fetch && blood build adbc.cabi --emit cdylib -o "$ADBC_DRIVER")
 
 step "MySQL $MYSQL_VERSION"
 "$here/certs.sh"

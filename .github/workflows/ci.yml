@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: .github/install-blood.sh
+      - run: blood pkg fetch
       - run: blood check
       - run: blood test
       - run: blood lint

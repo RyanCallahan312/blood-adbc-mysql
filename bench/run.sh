@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 case $(uname) in Darwin) ext=dylib ;; *) ext=so ;; esac
 export ADBC_DRIVER=$repo/build/libadbc_driver_mysql.$ext
 mkdir -p "$repo/build"
-(cd "$repo" && blood build adbc.cabi --emit cdylib -o "$ADBC_DRIVER")
+(cd "$repo" && blood pkg fetch && blood build adbc.cabi --emit cdylib -o "$ADBC_DRIVER")
 cd "$repo/tests/live"
 ./certs.sh
 trap 'docker compose down -v >/dev/null 2>&1' EXIT

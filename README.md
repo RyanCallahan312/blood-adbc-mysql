@@ -25,6 +25,7 @@ With [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and
 ```sh
 git clone https://github.com/RyanCallahan312/blood-adbc-mysql && cd blood-adbc-mysql
 mkdir -p build
+blood pkg fetch   # Blood's own arrow and tls packages
 blood build adbc.cabi --emit cdylib -o build/libadbc_driver_mysql.so   # .dylib on macOS
 ```
 
@@ -84,17 +85,18 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 
 ## Is it fast?
 
-2,000,000 rows of 13 columns into Arrow over plain TCP, MySQL 8.4.10, medians of 15 alternating runs:
+`bench/run.sh` reads 2,000,000 rows of 13 columns into Arrow over plain TCP, from MySQL 8.4.10. Medians of
+9 alternating runs:
 
 | Connections | This driver | ConnectorX 0.4.6 | Client CPU |
 | --- | --- | --- | --- |
-| 1 | 1.89M rows/s | 1.89M | 0.26 s against 0.72 s |
-| 8 | 2.59M | 2.58M | 0.26 s against 1.01 s |
-| 32 | 2.73M | 2.43M | 0.29 s against 1.11 s |
+| 1 | 1.59M rows/s | 1.67M | 0.28 s against 0.79 s |
+| 8 | 1.82M | 1.57M | 0.30 s against 1.07 s |
+| 32 | 2.12M | 1.87M | 0.33 s against 1.29 s |
 
-The server is the bottleneck here, so the CPU column says more than the rows. These figures come from an
-18-core Mac that was busy with other work, before the packages moved to this repository. `bench/run.sh`
-repeats the comparison, and [DECISIONS.md](pkg/mysql/DECISIONS.md#speed) has the rest.
+The server is the bottleneck here, so the CPU column says more than the rows. This was an 18-core Mac busy
+with other work, which slows both. [DECISIONS.md](pkg/mysql/DECISIONS.md#speed) has more, including what the
+client does when no server holds it back.
 
 ## For Blood's maintainers
 
