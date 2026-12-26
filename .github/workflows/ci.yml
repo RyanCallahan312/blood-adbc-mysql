@@ -1,0 +1,28 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, macos-15] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/install-blood.sh
+      - run: blood check
+      - run: blood test
+      - run: blood lint
+  live:
+    strategy:
+      fail-fast: false
+      matrix: { mysql: ["8.0.32", "8.4.10"] }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: .github/install-blood.sh
+      - run: tests/live/run.sh ${{ matrix.mysql }}

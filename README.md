@@ -1,0 +1,128 @@
+# MySQL and ADBC for Blood
+
+[![ci](https://github.com/RyanCallahan312/blood-adbc-mysql/actions/workflows/ci.yml/badge.svg)](https://github.com/RyanCallahan312/blood-adbc-mysql/actions/workflows/ci.yml)
+
+A MySQL 8 client written entirely in [Blood](https://github.com/anomalyco/blood), and an
+[ADBC](https://arrow.apache.org/adbc/) 1.1.0 driver on top of it. Query results stream as Arrow record
+batches, to Blood programs and, through a C ABI, to anything that loads ADBC drivers, such as Python.
+
+There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.23,
+unpatched.
+
+| Package | What it is |
+| --- | --- |
+| [`pkg/mysql`](pkg/mysql/README.md) | The client: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
+| [`pkg/adbc`](pkg/adbc/README.md) | ADBC's vocabulary (`adbc`), the MySQL driver (`adbc.mysql`), and the C ABI (`adbc.cabi`), the only package that holds `std.Unsafe`. |
+
+> [!WARNING]
+> This is early. TLS and password encryption rest on Blood's own `pkg/tls` and `std.crypto`, which are
+> pre-alpha and unaudited.
+
+## Try it
+
+With [Blood 0.0.23](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and Clang:
+
+```sh
+git clone https://github.com/RyanCallahan312/blood-adbc-mysql && cd blood-adbc-mysql
+mkdir -p build
+blood build adbc.cabi --emit cdylib -o build/libadbc_driver_mysql.so   # .dylib on macOS
+```
+
+```python
+import adbc_driver_manager.dbapi as dbapi  # pip install adbc-driver-manager pyarrow
+
+uri = "mysql://reader:secret@db.example/sales?tls_ca_file=/etc/ca.pem"
+with dbapi.connect(driver="build/libadbc_driver_mysql.so", db_kwargs={"uri": uri}, autocommit=True) as conn:
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, price FROM item WHERE id > ?", parameters=(10,))
+        table = cur.fetch_arrow_table()
+```
+
+From a Blood program, add this to its `package.blood` and run `blood pkg lock`. The grants let the client's
+TLS packages read certificates and use the network:
+
+```blood
+deps: [
+    Dep {
+        name: "mysql"
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.1.0", path: "pkg/mysql" }
+        caps: [.Clock, .Fs, .Net, .Random]
+    }
+]
+grants: [
+    Grant { via: ["mysql", "tls"], caps: [.Fs] }
+    Grant { via: ["mysql", "tls.io"], caps: [.Fs, .Net] }
+]
+```
+
+Then, with `mysql.Host` provided ([a whole program](pkg/mysql/example/main.blood)):
+
+```blood
+let conn = mysql.Conn.connect(mysql.Config.from_uri("mysql://reader:secret@db.example/sales")?)?
+defer conn.close()
+let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-01")], mysql.QueryOptions {})?
+while conn.next_batch()? is .Some(batch) { use_rows(batch) }
+```
+
+## Does it work?
+
+CI runs all of this on every push, against MySQL 8.0.32 and 8.4.10. One command does the same on your
+machine:
+
+```sh
+tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
+```
+
+| Test | What it checks |
+| --- | --- |
+| Whole connections against a scripted server, in Blood | Errors, cancels, deadlines and early finishes leave the session in the right state. |
+| Every column type, 3,000 rows, plain and compressed | Values match Oracle's Connector/Python. `DOUBLE` matches bit for bit. |
+| Connections cut or stalled partway | A result cut short is always an error, never a short answer. |
+| 400 cancels at random moments | Each one stops its query on the server, or says that it came too early. |
+| 2,000 releases of a connection racing its open stream, from C | No crash and no leaked descriptor. |
+| The [ADBC driver validation suite](https://github.com/adbc-drivers/validation) | 254 passed, 2 failed, 9 failed as expected, 88 skipped. [Each one is explained](pkg/adbc/README.md#conformance). |
+
+## Is it fast?
+
+2,000,000 rows of 13 columns into Arrow over plain TCP, MySQL 8.4.10, medians of 15 alternating runs:
+
+| Connections | This driver | ConnectorX 0.4.6 | Client CPU |
+| --- | --- | --- | --- |
+| 1 | 1.89M rows/s | 1.89M | 0.26 s against 0.72 s |
+| 8 | 2.59M | 2.58M | 0.26 s against 1.01 s |
+| 32 | 2.73M | 2.43M | 0.29 s against 1.11 s |
+
+The server is the bottleneck here, so the CPU column says more than the rows. These figures come from an
+18-core Mac that was busy with other work, before the packages moved to this repository. `bench/run.sh`
+repeats the comparison, and [DECISIONS.md](pkg/mysql/DECISIONS.md#speed) has the rest.
+
+## For Blood's maintainers
+
+Blood doesn't take outside pull requests, so this is a working demonstration instead: real packages, on a
+stock release, that you can clone and run. I'd like to see them in Blood itself, and you're welcome to
+them under the MIT license.
+
+- **They fit the tree as they are.** `pkg/mysql` and `pkg/adbc` have the paths, manifests and style they
+  would have there. To move them, copy both folders and drop `source: .Blood` from their manifests.
+- **An in-tree version exists**, rebased on `dev` and passing `blood check`, `blood lint` and
+  `tools/kaizen-check --strict`: [RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).
+- **Two things get better in the tree**, because they need code that packages outside can't reach:
+  - Password encryption for logins without TLS could use the constant-time RSA power that is private to
+    `pkg/tls`. Here it uses the exported `tls.rsa_modpow`, whose timing can depend on its input.
+  - Connecting to a Unix socket could respect the connect timeout. `std.sys.Unix` has only a blocking
+    connect; the in-tree version adds `connect_nonblocking`.
+- **What was hard to write in Blood** is listed in [DECISIONS.md](pkg/mysql/DECISIONS.md#friction-met-in-blood).
+  The first two items make a failed C call look like a success, so they may matter beyond this driver.
+
+## Limits
+
+It is built for reading. Bulk ingest, Substrait, partitioned execution and catalog browsing
+(`GetObjects`) answer `ADBC_STATUS_NOT_IMPLEMENTED`. `DECIMAL` becomes `float64`, which keeps about 15
+digits. Each package's README has the full list.
+
+## Licence
+
+[MIT](LICENSE), like Blood. `tests/live/c/adbc.h` is Apache Arrow's, under the Apache License 2.0, and so
+are parts of `tests/live/conformance`, from the ADBC Drivers project.
+
+The code, tests and documentation were written with Claude Code.
