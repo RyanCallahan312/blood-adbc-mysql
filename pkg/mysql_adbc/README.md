@@ -20,7 +20,8 @@ while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 ```
 
 Callers provide `mysql_adbc.Host`. Each `run` reports its own error. [`example/`](example/main.blood) is
-a small program that writes a query's result as an Arrow IPC stream.
+a small program that writes a query's result as an Arrow IPC stream. It collects the batches before
+encoding them. For bounded memory, process each batch inside the loop above.
 
 ## Connecting
 

@@ -121,8 +121,9 @@ them under the MIT license.
 - **They fit the tree as they are.** The packages have the manifests and style they would have there. To
   move them, copy the folders and drop `source: .Blood`. `arrow_cabi` would be `arrow.cabi`: Blood keeps names
   under `arrow.` for itself.
-- **An in-tree version exists**, rebased on `dev` and passing `blood check`, `blood lint` and
-  `tools/kaizen-check --strict`: [RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).
+- **[The in-tree version](https://github.com/RyanCallahan312/blood/pull/1)** was rebased on `dev`.
+  It passed `blood check`, lint on the changed files, the lint ratchet and `tools/kaizen-check --strict`.
+  Whole-tree lint reported warnings outside the changed files.
 - **Two things get better in the tree**, because they need code that packages outside can't reach:
   - Password encryption for logins without TLS could use the constant-time RSA power that is private to
     `pkg/tls`. Here it uses the exported `tls.rsa_modpow`, whose timing can depend on its input.
