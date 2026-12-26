@@ -6,7 +6,7 @@
 /// repeats the `KILL` until the server is known to be running the query, or the operation is over.
 /// An operation is not over until every `KILL` sent for it has been answered, so none can hit the
 /// next one.
-namespace mysql
+namespace mysql_adbc
 
 @derive(Copy)
 priv struct Operation {

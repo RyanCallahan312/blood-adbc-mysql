@@ -1,0 +1,18 @@
+/// `mysql_adbc`: reads MySQL into Arrow record batches, for the ADBC driver in `pkg/adbc`. Speaks
+/// the client/server protocol in pure Blood: no FFI, no `std.Unsafe`, no C library.
+///
+/// Uses `pkg/tls` and `std.crypto`, which are pre-alpha and unaudited; see README.md.
+Package {
+    name: "mysql_adbc"
+    caps: [.Clock, .Fs, .Net, .Random]
+    deps: [
+        Dep { name: "arrow", source: .Blood, caps: [] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.io", source: .Blood, caps: [.Fs, .Net] }
+    ]
+    test_caps: [.Env, .Scheduler, .Stdio]
+    batches: [
+        Batch { name: "mysql_adbc", include: ["pkg/mysql_adbc/*.blood"], exclude: ["pkg/mysql_adbc/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/mysql_adbc/*_tests.blood"] }
+    ]
+}

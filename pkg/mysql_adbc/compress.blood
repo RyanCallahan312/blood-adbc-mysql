@@ -1,7 +1,7 @@
 /// The compressed protocol: packets carried inside numbered, optionally compressed frames. Pure.
 ///
 /// Requests go out in uncompressed frames, which the protocol allows: they are tiny.
-namespace mysql
+namespace mysql_adbc
 
 priv struct Squeeze {
     priv mode: Compression

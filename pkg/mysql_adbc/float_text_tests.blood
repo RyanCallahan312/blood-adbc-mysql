@@ -1,4 +1,4 @@
-namespace mysql
+namespace mysql_adbc
 
 test "six significant digits, not the widened f32" {
     assert float_as_printed(0.1f32, 31) == 0.1

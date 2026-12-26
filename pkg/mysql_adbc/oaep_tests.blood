@@ -1,5 +1,5 @@
 /// Known answer computed with Python's `pow` and `hashlib` for a key generated for this test.
-namespace mysql
+namespace mysql_adbc
 
 priv const OAEP_KEY: str = """
     -----BEGIN PUBLIC KEY-----

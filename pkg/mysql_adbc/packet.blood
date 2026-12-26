@@ -1,5 +1,5 @@
 /// Splits received bytes into packets, however the network split them. Pure; no I/O.
-namespace mysql
+namespace mysql_adbc
 
 /// A payload this long continues in the next packet.
 priv const MAX_CHUNK: u64 = 0xff_ffff

@@ -1,9 +1,9 @@
 /// Byte streams to a server: TCP or a Unix socket, optionally under TLS, always non-blocking
 /// underneath so that every wait can end at a deadline.
-namespace mysql
+namespace mysql_adbc
 
 /// Everything the client asks of the machine.
-pub bundle mysql.Host = {
+pub bundle mysql_adbc.Host = {
     std.sys.Net.Live, std.sys.Dns.Live, std.sys.Unix.Live, std.sys.Poll.Live, std.sys.Clock.Live,
     std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.SystemFs,
 }
@@ -48,7 +48,7 @@ priv fn time_left(deadline: u64, doing: str) -> Option<u64> needs { std.sys.Cloc
     .Some(deadline - now)
 }
 
-priv fn dial(c: Config, peer: Option<std.sys.SocketAddr>, deadline: u64) -> (std.os.Fd, Option<std.sys.SocketAddr>) needs { mysql.Host } fails { Error } {
+priv fn dial(c: Config, peer: Option<std.sys.SocketAddr>, deadline: u64) -> (std.os.Fd, Option<std.sys.SocketAddr>) needs { mysql_adbc.Host } fails { Error } {
     if c.socket.len() > 0 { return (dial_unix(c.socket, deadline)?, .None) }
     let addresses: Vec<std.sys.SocketAddr> = match peer { .Some(address) => [address], .None => resolve(c, deadline)? }
     let last: Error = .Io("the host name has no addresses")
@@ -86,7 +86,7 @@ priv fn resolve(c: Config, deadline: u64) -> Vec<std.sys.SocketAddr> needs { std
     try { std.sys.SocketAddr.from_dns(hosts, c.port)? } catch { _ => fail .Io("the host name resolved to something unusable") }
 }
 
-priv fn open_link(c: Config, want: Option<std.sys.SocketAddr>, deadline: u64) -> Link needs { mysql.Host } fails { Error } {
+priv fn open_link(c: Config, want: Option<std.sys.SocketAddr>, deadline: u64) -> Link needs { mysql_adbc.Host } fails { Error } {
     let (fd, peer) = dial(c, want, deadline)?
     let ready: Result<std.sys.Poller, std.sys.IoError> = try { watch(fd)? }
     match move ready {
@@ -270,7 +270,7 @@ priv fn trusted_roots(c: Config) -> tls.TrustStore needs { std.sys.Fs, std.sys.T
 }
 
 /// Runs the TLS handshake over the plain socket, verifying the chain and the name.
-priv fn secure(move l: Link, c: Config, deadline: u64) -> Link needs { mysql.Host } fails { Error } {
+priv fn secure(move l: Link, c: Config, deadline: u64) -> Link needs { mysql_adbc.Host } fails { Error } {
     let Link { socket, poll, events, peer, watching_writes } = move l
     let fd: std.os.Fd = match move socket { .Plain(fd) => fd, .Tls(s) => s.into_fd() }
     let ready: Result<(tls.ClientConfig, [u8; 32]), Error> = try { tls_setup(c)? }
@@ -289,7 +289,7 @@ priv fn secure(move l: Link, c: Config, deadline: u64) -> Link needs { mysql.Hos
     }
 }
 
-priv fn tls_setup(c: Config) -> (tls.ClientConfig, [u8; 32]) needs { mysql.Host } fails { Error } {
+priv fn tls_setup(c: Config) -> (tls.ClientConfig, [u8; 32]) needs { mysql_adbc.Host } fails { Error } {
     let name: str = if c.tls_server_name.len() > 0 { c.tls_server_name.clone() } else { c.host.clone() }
     let server_name: tls.ServerName = try { tls.ServerName.parse(name)? } catch { _ => fail .Config("the TLS server name is not a valid host name") }
     let roots: tls.TrustStore = trusted_roots(c)?

@@ -1,6 +1,6 @@
 /// Whole connections against a scripted server on this machine: what a failure, a cancel, a deadline
 /// or an early finish leaves behind.
-namespace mysql
+namespace mysql_adbc
 
 /// The scripted server's end of one connection.
 priv struct Peer { priv fd: std.os.Fd, priv seen: std.bytes.Bytes }
@@ -138,7 +138,7 @@ priv fn listening() -> (std.os.Fd, Config) needs { std.sys.Net } fails { std.sys
 priv fn passed(move script: std.tasks.Task<bool, std.tasks.NoError>) -> bool needs { std.tasks.Tasks } { std.tasks.Task.join<bool, std.tasks.NoError>(move script) is .Ok(true) }
 
 test "a refused query leaves the session usable, with no deadline left over" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try refuse_then_commit(listener)) is .Ok(true) }
@@ -151,7 +151,7 @@ test "a refused query leaves the session usable, with no deadline left over" {
     }
 }
 
-priv fn refuse_then_commit_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn refuse_then_commit_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let refused: Result<u64, Error> = try { c.query("SELEC 1", [], QueryOptions { timeout_ms: 60 })? }
@@ -173,7 +173,7 @@ priv fn refuse_then_commit(listener: std.os.Fd) -> bool needs { std.sys.Net, std
 }
 
 test "a cancel between the prepare and the execute is not lost" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let ready = std.sync.WaitFlag.new()
         let (used, served): (Result<(), Error>, bool) = scope {
@@ -188,7 +188,7 @@ test "a cancel between the prepare and the execute is not lost" {
     }
 }
 
-priv fn cancel_before_execute_client(config: Config, ready: std.sync.WaitFlag) needs { mysql.Host, std.tasks.Tasks } fails { Error } {
+priv fn cancel_before_execute_client(config: Config, ready: std.sync.WaitFlag) needs { mysql_adbc.Host, std.tasks.Tasks } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let k: Canceller = c.canceller()
@@ -221,7 +221,7 @@ priv fn cancel_before_execute(listener: std.os.Fd, ready: std.sync.WaitFlag) -> 
 }
 
 test "a cancel reaches a later run of one statement, even one the server has only just been sent" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let ready = std.sync.WaitFlag.new()
         let (used, served): (Result<(), Error>, bool) = scope {
@@ -236,7 +236,7 @@ test "a cancel reaches a later run of one statement, even one the server has onl
     }
 }
 
-priv fn cancel_second_run_client(config: Config, ready: std.sync.WaitFlag) needs { mysql.Host, std.tasks.Tasks } fails { Error } {
+priv fn cancel_second_run_client(config: Config, ready: std.sync.WaitFlag) needs { mysql_adbc.Host, std.tasks.Tasks } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let k: Canceller = c.canceller()
@@ -276,7 +276,7 @@ priv fn cancel_second_run(listener: std.os.Fd, ready: std.sync.WaitFlag) -> bool
 }
 
 test "a cancel meant for another query, or for none, changes nothing" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try one_row(listener)) is .Ok(true) }
@@ -289,7 +289,7 @@ test "a cancel meant for another query, or for none, changes nothing" {
     }
 }
 
-priv fn one_row_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn one_row_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let k: Canceller = c.canceller()
@@ -313,7 +313,7 @@ priv fn one_row(listener: std.os.Fd) -> bool needs { std.sys.Net } fails { std.s
 }
 
 test "an interrupted query is cancelled even when the server says it succeeded" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try interrupted_sleep(listener)) is .Ok(true) }
@@ -326,7 +326,7 @@ test "an interrupted query is cancelled even when the server says it succeeded" 
     }
 }
 
-priv fn interrupted_sleep_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn interrupted_sleep_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT SLEEP(1000)", [], QueryOptions {})?
@@ -346,7 +346,7 @@ priv fn interrupted_sleep(listener: std.os.Fd) -> bool needs { std.sys.Net } fai
 }
 
 test "giving up an interrupted result says it was cancelled and keeps the session" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try interrupted_finish(listener)) is .Ok(true) }
@@ -359,7 +359,7 @@ test "giving up an interrupted result says it was cancelled and keeps the sessio
     }
 }
 
-priv fn interrupted_finish_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn interrupted_finish_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT SLEEP(1000)", [], QueryOptions {})?
@@ -383,7 +383,7 @@ priv fn interrupted_finish(listener: std.os.Fd) -> bool needs { std.sys.Net } fa
 }
 
 test "a cancel at the very end of a result fails it for good" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try late_cancel(listener)) is .Ok(true) }
@@ -396,7 +396,7 @@ test "a cancel at the very end of a result fails it for good" {
     }
 }
 
-priv fn late_cancel_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn late_cancel_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions {})?
@@ -417,7 +417,7 @@ priv fn late_cancel(listener: std.os.Fd) -> bool needs { std.sys.Net } fails { s
 }
 
 test "a session is not reused while an unanswered KILL may still arrive" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try unanswered_kill(listener)) is .Ok(true) }
@@ -430,7 +430,7 @@ test "a session is not reused while an unanswered KILL may still arrive" {
     }
 }
 
-priv fn unanswered_kill_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn unanswered_kill_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(Config { connect_timeout_ms: 1000, ..config.clone() })?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions {})?
@@ -455,7 +455,7 @@ priv fn unanswered_kill(listener: std.os.Fd) -> bool needs { std.sys.Net } fails
 }
 
 test "a statement's cancel reaches it while only its schema is asked for" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let ready = std.sync.WaitFlag.new()
         let (used, served): (Result<(), Error>, bool) = scope {
@@ -470,7 +470,7 @@ test "a statement's cancel reaches it while only its schema is asked for" {
     }
 }
 
-priv fn cancel_describe_client(config: Config, ready: std.sync.WaitFlag) needs { mysql.Host, std.tasks.Tasks } fails { Error } {
+priv fn cancel_describe_client(config: Config, ready: std.sync.WaitFlag) needs { mysql_adbc.Host, std.tasks.Tasks } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let k: Canceller = c.canceller()
@@ -498,7 +498,7 @@ priv fn cancel_describe(listener: std.os.Fd, ready: std.sync.WaitFlag) -> bool n
 }
 
 test "a cancelled look at the schema fails even when the server finished it" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let ready = std.sync.WaitFlag.new()
         let (used, served): (Result<(), Error>, bool) = scope {
@@ -529,7 +529,7 @@ priv fn finish_describe(listener: std.os.Fd, ready: std.sync.WaitFlag) -> bool n
 }
 
 test "a drained result fails when the server fails it" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try drain_failure(listener)) is .Ok(true) }
@@ -542,7 +542,7 @@ test "a drained result fails when the server fails it" {
     }
 }
 
-priv fn drain_failure_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn drain_failure_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions {})?
@@ -559,7 +559,7 @@ priv fn drain_failure(listener: std.os.Fd) -> bool needs { std.sys.Net } fails {
 }
 
 test "a drained result is waited for, not stopped" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try drain_slow(listener)) is .Ok(true) }
@@ -572,7 +572,7 @@ test "a drained result is waited for, not stopped" {
     }
 }
 
-priv fn drain_slow_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn drain_slow_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT GET_LOCK('x', 10)", [], QueryOptions {})?
@@ -595,7 +595,7 @@ priv fn drain_slow(listener: std.os.Fd) -> bool needs { std.sys.Net, std.sys.Clo
 }
 
 test "a cancel of the old result doesn't fail the next query" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try interrupted_finish(listener)) is .Ok(true) }
@@ -608,7 +608,7 @@ test "a cancel of the old result doesn't fail the next query" {
     }
 }
 
-priv fn cancelled_then_replaced_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn cancelled_then_replaced_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT SLEEP(1000)", [], QueryOptions {})?
@@ -618,7 +618,7 @@ priv fn cancelled_then_replaced_client(config: Config) needs { mysql.Host } fail
 }
 
 test "a cancel that arrives while the old result is given up is for the next query" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let ready = std.sync.WaitFlag.new()
         let (used, served): (Result<(), Error>, bool) = scope {
@@ -633,7 +633,7 @@ test "a cancel that arrives while the old result is given up is for the next que
     }
 }
 
-priv fn cancel_give_way_client(config: Config, ready: std.sync.WaitFlag) needs { mysql.Host, std.tasks.Tasks } fails { Error } {
+priv fn cancel_give_way_client(config: Config, ready: std.sync.WaitFlag) needs { mysql_adbc.Host, std.tasks.Tasks } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let k: Canceller = c.canceller()
@@ -667,7 +667,7 @@ priv fn cancel_give_way(listener: std.os.Fd, ready: std.sync.WaitFlag) -> bool n
 }
 
 test "giving up a result that a deadlock ended ends the session" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try finish_deadlock(listener)) is .Ok(true) }
@@ -680,7 +680,7 @@ test "giving up a result that a deadlock ended ends the session" {
     }
 }
 
-priv fn finish_deadlock_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn finish_deadlock_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n FOR UPDATE", [], QueryOptions {})?
@@ -698,7 +698,7 @@ priv fn finish_deadlock(listener: std.os.Fd) -> bool needs { std.sys.Net } fails
 }
 
 test "a deadline counts while rows are already here" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try three_rows_at_once(listener)) is .Ok(true) }
@@ -711,7 +711,7 @@ test "a deadline counts while rows are already here" {
     }
 }
 
-priv fn three_rows_at_once_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn three_rows_at_once_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions { batch_rows: 1, timeout_ms: 150 })?
@@ -732,7 +732,7 @@ priv fn three_rows_at_once(listener: std.os.Fd) -> bool needs { std.sys.Net } fa
 }
 
 test "finishing early stops the query and keeps the session" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try stop_early(listener)) is .Ok(true) }
@@ -745,7 +745,7 @@ test "finishing early stops the query and keeps the session" {
     }
 }
 
-priv fn stop_early_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn stop_early_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions {})?
@@ -770,7 +770,7 @@ priv fn stop_early(listener: std.os.Fd) -> bool needs { std.sys.Net } fails { st
 }
 
 test "an error after the first row ends the connection's use" {
-    provide { mysql.Host, std.tasks.PoolTasks } {
+    provide { mysql_adbc.Host, std.tasks.PoolTasks } {
         let (listener, config) = listening()?
         let (used, served): (Result<(), Error>, bool) = scope {
             let script = fork { (try fail_after_a_row(listener)) is .Ok(true) }
@@ -783,7 +783,7 @@ test "an error after the first row ends the connection's use" {
     }
 }
 
-priv fn fail_after_a_row_client(config: Config) needs { mysql.Host } fails { Error } {
+priv fn fail_after_a_row_client(config: Config) needs { mysql_adbc.Host } fails { Error } {
     let c = Conn.connect(config)?
     defer c.close()
     let _ = c.query("SELECT n", [], QueryOptions { batch_rows: 1 })?

@@ -13,20 +13,20 @@ priv const ARRAY_RELEASE_AT: u64 = 64
 priv const STREAM_RELEASE_AT: u64 = 24
 
 /// One entry per row of a struct array, each with a value per column.
-priv fn read_params(array: u64, schema: u64) -> Vec<Vec<mysql.Param>> needs { std.Unsafe } fails { adbc.Error } {
+priv fn read_params(array: u64, schema: u64) -> Vec<Vec<mysql_adbc.Param>> needs { std.Unsafe } fails { adbc.Error } {
     if array == 0 || schema == 0 { fail adbc.Error.new(.InvalidArgument, "parameters are missing") }
     let a: ArrowArray = get<ArrowArray>(array)
     let s: ArrowSchema = get<ArrowSchema>(schema)
     if a.release == 0 || s.release == 0 { fail adbc.Error.new(.InvalidArgument, "parameters are already released") }
     if (text_in(s.format) ?? "") != "+s" || a.n_children != s.n_children { fail adbc.Error.new(.InvalidArgument, "parameters must be a struct array") }
-    let rows: Vec<Vec<mysql.Param>> = Vec.with_capacity(a.length.to_u64())
+    let rows: Vec<Vec<mysql_adbc.Param>> = Vec.with_capacity(a.length.to_u64())
     for _ in 0..a.length { rows.push([]) }
     for i in 0..a.n_children.to_u64() {
         let child: ArrowArray = get<ArrowArray>(get<u64>(a.children + i * 8))
         let field: ArrowSchema = get<ArrowSchema>(get<u64>(s.children + i * 8))
         let format: str = text_in(field.format) ?? ""
         for row in 0..rows.len() {
-            let p: mysql.Param = read_param(child, format, (a.offset + child.offset).to_u64() + row)?
+            let p: mysql_adbc.Param = read_param(child, format, (a.offset + child.offset).to_u64() + row)?
             rows[row].push(if field.dictionary == 0 { p } else { looked_up(child, field, p)? })
         }
     }
@@ -34,7 +34,7 @@ priv fn read_params(array: u64, schema: u64) -> Vec<Vec<mysql.Param>> needs { st
 }
 
 /// The dictionary value an index stands for.
-priv fn looked_up(a: ArrowArray, field: ArrowSchema, index: mysql.Param) -> mysql.Param needs { std.Unsafe } fails { adbc.Error } {
+priv fn looked_up(a: ArrowArray, field: ArrowSchema, index: mysql_adbc.Param) -> mysql_adbc.Param needs { std.Unsafe } fails { adbc.Error } {
     let at: u64 = match index {
         .Null => return .Null
         .Int(i) => i.to_u64()
@@ -58,7 +58,7 @@ priv fn buffers_of(format: str) -> i64 fails { adbc.Error } {
     fail adbc.not_implemented("a parameter of Arrow format '$format'")
 }
 
-priv fn read_param(a: ArrowArray, format: str, at: u64) -> mysql.Param needs { std.Unsafe } fails { adbc.Error } {
+priv fn read_param(a: ArrowArray, format: str, at: u64) -> mysql_adbc.Param needs { std.Unsafe } fails { adbc.Error } {
     if format == "n" { return .Null }
     // Checked before any buffer is touched: the caller's table is only as long as its format needs.
     if a.n_buffers < buffers_of(format)? { fail adbc.Error.new(.InvalidArgument, "a parameter has too few buffers") }
@@ -104,7 +104,7 @@ priv fn read_param(a: ArrowArray, format: str, at: u64) -> mysql.Param needs { s
     bytes_param(copy_in(get<u64>(a.buffers + 16) + from, to - from), format == "u" || format == "U")?
 }
 
-priv fn bytes_param(move bytes: Vec<u8>, text: bool) -> mysql.Param fails { adbc.Error } {
+priv fn bytes_param(move bytes: Vec<u8>, text: bool) -> mysql_adbc.Param fails { adbc.Error } {
     if !text { return .Bytes(bytes) }
     try { .Text(std.text.from_utf8(bytes)?) } catch { _ => fail adbc.Error.new(.InvalidData, "a text parameter is not UTF-8") }
 }

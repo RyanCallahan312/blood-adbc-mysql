@@ -1,5 +1,5 @@
 /// What can go wrong, said without credentials, SQL text or server addresses.
-namespace mysql
+namespace mysql_adbc
 
 /// An `ERR` packet. MySQL's own text can quote SQL, user names and host names, so `message` is
 /// empty unless `Config.expose_server_messages` is set.

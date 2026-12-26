@@ -4,7 +4,7 @@
 /// D decimals for `FLOAT(M,D)`. Both round the exact binary value half to even. Parsing that text
 /// gives the `f64` a text-protocol client sees: 0.1, where widening the `f32` gives
 /// 0.10000000149011612. Everything here is exact integer or correctly rounded arithmetic.
-namespace mysql
+namespace mysql_adbc
 
 /// `decimals` in a column definition when the type has no fixed scale.
 priv const NOT_FIXED: u8 = 31

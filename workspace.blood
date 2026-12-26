@@ -1,5 +1,5 @@
-/// A MySQL client and an ADBC driver, on a released Blood. The packages sit where they would in
-/// Blood's own tree, so `pkg/mysql` and `pkg/adbc` can move there as they are.
+/// An ADBC driver that reads MySQL into Arrow, on a released Blood. The packages sit where they would in
+/// Blood's own tree, so `pkg/mysql_adbc` and `pkg/adbc` can move there as they are.
 Workspace {
     members: ["pkg/**"]
     toolchain: "0.0.23"

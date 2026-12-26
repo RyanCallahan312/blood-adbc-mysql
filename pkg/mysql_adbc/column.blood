@@ -1,5 +1,5 @@
 /// Binary protocol rows, decoded straight into Arrow buffers. Pure; no I/O.
-namespace mysql
+namespace mysql_adbc
 
 /// How one column's bytes are read.
 @derive(Copy, Eq, Show)

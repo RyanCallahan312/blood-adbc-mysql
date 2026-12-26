@@ -139,7 +139,7 @@ pub fn error_release(error: u64) {
 /// Runs one call. Answers its status plus one.
 @export("adbc_blood_run")
 pub fn run_op(op: u64, error: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32 {
-    provide { std.Unsafe } { provide { mysql.Host, Heap, Symbols, Address, Foreign, ForeignStream } {
+    provide { std.Unsafe } { provide { mysql_adbc.Host, Heap, Symbols, Address, Foreign, ForeignStream } {
         let done: Result<(), adbc.Error> = try { dispatch(OPS[op], a, b, c, d, e)? }
         match done {
             .Ok(_) => 1
@@ -151,7 +151,7 @@ pub fn run_op(op: u64, error: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i3
     } }
 }
 
-priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql.Host, Heap, Symbols, Address, Foreign, ForeignStream, std.Unsafe } fails { adbc.Error } {
+priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql_adbc.Host, Heap, Symbols, Address, Foreign, ForeignStream, std.Unsafe } fails { adbc.Error } {
     match op {
         .DatabaseNew => database_new(a)
         .DatabaseSet => database_set(a, setting(b, c)?)?
@@ -181,7 +181,7 @@ priv fn dispatch(op: Op, a: u64, b: u64, c: u64, d: u64, e: u64) needs { mysql.H
         .SetSql => statement_set_sql(a, b)?
         .Prepare => statement_schema(a, 0)?
         .Bind => {
-            let rows: Result<Vec<Vec<mysql.Param>>, adbc.Error> = try { read_params(b, c)? }
+            let rows: Result<Vec<Vec<mysql_adbc.Param>>, adbc.Error> = try { read_params(b, c)? }
             release_foreign(b, ARRAY_RELEASE_AT)
             release_foreign(c, SCHEMA_RELEASE_AT)
             statement_bind(a, rows?)?

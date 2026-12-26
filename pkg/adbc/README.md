@@ -1,7 +1,7 @@
 # adbc
 
 [ADBC](https://arrow.apache.org/adbc/) 1.1.0 for Blood, with a MySQL driver over
-[`pkg/mysql`](../mysql/README.md). That page covers connecting, types and the state of Blood's TLS.
+[`pkg/mysql_adbc`](../mysql_adbc/README.md). That page covers connecting, types and the state of Blood's TLS.
 
 | Package | Holds |
 | --- | --- |
@@ -31,7 +31,7 @@ The library exports `AdbcDriverInit` for ADBC 1.0.0 and 1.1.0.
 | Option | On | Meaning |
 | --- | --- | --- |
 | `uri`, `username`, `password` | database | As in ADBC. |
-| `adbc.mysql.<name>` | database | Any URI option of `pkg/mysql`, such as `adbc.mysql.tls_ca_file`. |
+| `adbc.mysql.<name>` | database | Any URI option of `pkg/mysql_adbc`, such as `adbc.mysql.tls_ca_file`. |
 | `adbc.mysql.batch_rows` | all | Rows per batch, 10,000 by default. |
 | `adbc.mysql.timeout_ms` | all | Time for a query and its rows, or for its schema alone. 0, the default, is no limit. |
 | `adbc.mysql.invalid_dates` | all | `error` (default) or `null`. |

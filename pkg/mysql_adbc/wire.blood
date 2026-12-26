@@ -1,5 +1,5 @@
 /// MySQL protocol payloads: reading and writing the bytes inside a packet. Pure; no I/O.
-namespace mysql
+namespace mysql_adbc
 
 priv const CAP_LONG_PASSWORD: u32 = 0x1
 priv const CAP_LONG_FLAG: u32 = 0x4

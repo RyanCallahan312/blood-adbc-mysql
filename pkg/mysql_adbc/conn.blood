@@ -1,5 +1,5 @@
 /// A connection: handshake, statements, streaming, and stopping a query on the server.
-namespace mysql
+namespace mysql_adbc
 
 /// How to run one query.
 @derive(Copy)
@@ -37,14 +37,14 @@ pub linear struct Conn {
     priv operation: u64
 }
 
-pub fn Conn.connect(c: Config) -> Conn needs { mysql.Host } fails { Error } {
+pub fn Conn.connect(c: Config) -> Conn needs { mysql_adbc.Host } fails { Error } {
     let conn: Conn = connect_by(c, .None, deadline_after(c.connect_timeout_ms))?
     conn.deadline = NEVER
     conn
 }
 
 /// Connects before `deadline`, which stays in force on the connection.
-priv fn connect_by(c: Config, peer: Option<std.sys.SocketAddr>, deadline: u64) -> Conn needs { mysql.Host } fails { Error } {
+priv fn connect_by(c: Config, peer: Option<std.sys.SocketAddr>, deadline: u64) -> Conn needs { mysql_adbc.Host } fails { Error } {
     c.validate()?
     let link: Link = open_link(c, peer, deadline)?
     let inbox: Inbox = inbox_new(c.max_packet_bytes)
@@ -101,7 +101,7 @@ priv fn greet(mut link: Link, mut inbox: Inbox, c: Config, deadline: u64) -> Gre
     }
 }
 
-priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql.Host } fails { Error } {
+priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql_adbc.Host } fails { Error } {
     let doing: str = "authenticating"
     let scramble: Vec<u8> = g.scramble.view_of().to_vec()
     let reply = std.bytes.Bytes.new()
@@ -149,7 +149,7 @@ priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql.
 
 /// The password itself goes out only where nobody can read it: under TLS, over a Unix socket, or
 /// encrypted to a key the caller already trusts.
-priv fn full_auth(mut c: Conn, mut reply: std.bytes.Bytes, scramble: [u8]) needs { mysql.Host } fails { Error } {
+priv fn full_auth(mut c: Conn, mut reply: std.bytes.Bytes, scramble: [u8]) needs { mysql_adbc.Host } fails { Error } {
     if c.config.tls is .Required || c.config.socket.len() > 0 {
         reply.push_str(c.config.password)
         reply.push_byte(0)
@@ -209,7 +209,7 @@ priv fn receive(mut c: Conn, doing: str) -> Payload needs { std.sys.Net, std.sys
 
 /// Runs a statement that returns no rows, such as `SET` or `START TRANSACTION`, and answers how
 /// many rows it changed. A server error leaves the connection usable.
-pub fn Conn.run(mut c: Conn, sql: str) -> u64 needs { mysql.Host } fails { Error } {
+pub fn Conn.run(mut c: Conn, sql: str) -> u64 needs { mysql_adbc.Host } fails { Error } {
     ready(c)?
     operation_begin(c.operation, 0)
     let done: Result<u64, Error> = try { run_simple(mut c, sql)? }
@@ -253,7 +253,7 @@ priv fn ready(c: Conn) fails { Error } {
 
 /// Decides what a failure leaves behind. A refusal before any rows leaves the session in step
 /// with the server; anything else does not.
-priv fn settle<T>(mut c: Conn, move done: Result<T, Error>) -> T needs { mysql.Host } fails { Error } {
+priv fn settle<T>(mut c: Conn, move done: Result<T, Error>) -> T needs { mysql_adbc.Host } fails { Error } {
     match move done {
         .Ok(v) => {
             // A statement that finished has had its effect, so a cancel that came too late changes nothing.
@@ -280,7 +280,7 @@ priv fn operation_over(mut c: Conn) -> bool needs { std.sys.Clock } {
 /// Marks the connection unusable, and stops its query on the server unless it already ended:
 /// closing a socket does not stop a query that isn't writing to it, and `KILL QUERY` does not wake
 /// one stuck writing to a dead network, so this ends the whole session.
-priv fn abandon(mut c: Conn, move e: Error) -> Error needs { mysql.Host } {
+priv fn abandon(mut c: Conn, move e: Error) -> Error needs { mysql_adbc.Host } {
     c.state = .Broken
     let _ = operation_over(mut c)
     if e is .Server(_) { return e }
@@ -291,7 +291,7 @@ priv fn abandon(mut c: Conn, move e: Error) -> Error needs { mysql.Host } {
 
 /// Starts a query. `params` fill the statement's `?` marks in order. Read the rows with
 /// `next_batch`. Answers how many rows a statement without a result changed.
-pub fn Conn.query(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql.Host } fails { Error } {
+pub fn Conn.query(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql_adbc.Host } fails { Error } {
     open_operation(mut c, options)?
     let started: Result<u64, Error> = try { start(mut c, sql, params, options)? }
     settle(mut c, move started)?
@@ -299,7 +299,7 @@ pub fn Conn.query(mut c: Conn, sql: str, params: [Param], options: QueryOptions)
 
 /// Runs a statement once for each entry of `rows`, and answers how many rows all the runs changed.
 /// One deadline and one cancel cover them all. Refuses a statement that returns rows.
-pub fn Conn.query_each(mut c: Conn, sql: str, rows: [Vec<Param>], options: QueryOptions) -> u64 needs { mysql.Host } fails { Error } {
+pub fn Conn.query_each(mut c: Conn, sql: str, rows: [Vec<Param>], options: QueryOptions) -> u64 needs { mysql_adbc.Host } fails { Error } {
     open_operation(mut c, options)?
     let done: Result<u64, Error> = try {
         let changed: u64 = 0
@@ -338,7 +338,7 @@ priv const ER_UNSUPPORTED_PS: u16 = 1295
 
 priv const QUERYING: str = "running the query"
 
-priv fn start(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql.Host } fails { Error } {
+priv fn start(mut c: Conn, sql: str, params: [Param], options: QueryOptions) -> u64 needs { mysql_adbc.Host } fails { Error } {
     operation_answered(c.operation, false)
     check_cancelled(c)?
     let prepared: Result<Prepared, Error> = try { prepare(mut c, sql)? }
@@ -418,7 +418,7 @@ priv fn close_statement(mut c: Conn) needs { std.sys.Net, std.sys.Poll, std.sys.
 }
 
 /// The columns and parameter count of `sql`, without running it.
-pub fn Conn.describe(mut c: Conn, sql: str, options: QueryOptions) -> (arrow.Schema, u64) needs { mysql.Host } fails { Error } {
+pub fn Conn.describe(mut c: Conn, sql: str, options: QueryOptions) -> (arrow.Schema, u64) needs { mysql_adbc.Host } fails { Error } {
     open_operation(mut c, options)?
     let known: Result<(arrow.Schema, u64), Error> = try {
         let p: Prepared = prepare(mut c, sql)?
@@ -442,7 +442,7 @@ pub fn Conn.schema(c: Conn) -> arrow.Schema { c.rows.schema.clone() }
 
 /// The next batch in the server's own order, or `None` once the server has confirmed the end.
 /// A result cut short always fails, and never looks finished.
-pub fn Conn.next_batch(mut c: Conn) -> Option<arrow.RecordBatch> needs { mysql.Host } fails { Error } {
+pub fn Conn.next_batch(mut c: Conn) -> Option<arrow.RecordBatch> needs { mysql_adbc.Host } fails { Error } {
     match c.state {
         .Broken => fail .Broken
         .Idle => return .None
@@ -457,7 +457,7 @@ pub fn Conn.next_batch(mut c: Conn) -> Option<arrow.RecordBatch> needs { mysql.H
 
 /// Hands over a batch, unless it is the last one of a cancelled query: MySQL ends an interrupted
 /// `SLEEP` as if it had finished, so that answer can't be trusted.
-priv fn conclude(mut c: Conn, move batch: Option<arrow.RecordBatch>) -> Option<arrow.RecordBatch> needs { mysql.Host } fails { Error } {
+priv fn conclude(mut c: Conn, move batch: Option<arrow.RecordBatch>) -> Option<arrow.RecordBatch> needs { mysql_adbc.Host } fails { Error } {
     if c.state is .Idle { if operation_over(mut c) { fail abandon(mut c, .Cancelled) } }
     batch
 }
@@ -492,7 +492,7 @@ priv const SKIM_MS: u64 = 50
 /// Gives up the rest of the current result, stopping it on the server, and leaves the same
 /// session (and snapshot) ready for another query. Answers whether a `Canceller` had cancelled it.
 /// Fails if the server had failed the result: a deadlock, say, has undone the whole transaction.
-pub fn Conn.finish(mut c: Conn) -> bool needs { mysql.Host } fails { Error } {
+pub fn Conn.finish(mut c: Conn) -> bool needs { mysql_adbc.Host } fails { Error } {
     if !(c.state is .Streaming) { return false }
     let done: Result<bool, Error> = try {
         c.deadline = deadline_after(SKIM_MS)
@@ -512,14 +512,14 @@ pub fn Conn.finish(mut c: Conn) -> bool needs { mysql.Host } fails { Error } {
 
 /// Reads the current result to its end and drops the rows, for a query run only for its effect.
 /// Fails wherever `next_batch` would.
-pub fn Conn.drain(mut c: Conn) needs { mysql.Host } fails { Error } {
+pub fn Conn.drain(mut c: Conn) needs { mysql_adbc.Host } fails { Error } {
     while c.next_batch()? is .Some(_) {}
 }
 
 /// Gives up the current result, as `finish` does, for a query its caller has already asked for.
 /// Fails with `Error.Cancelled` if a cancel arrives meanwhile, since that one is meant for the new
 /// query. One from before was meant for the old.
-pub fn Conn.give_way(mut c: Conn) needs { mysql.Host } fails { Error } {
+pub fn Conn.give_way(mut c: Conn) needs { mysql_adbc.Host } fails { Error } {
     operation_forgive(c.operation)
     if c.finish()? { fail .Cancelled }
 }
@@ -542,7 +542,7 @@ priv fn skim(mut c: Conn, budget: u64) -> bool needs { std.sys.Net, std.sys.Poll
 }
 
 /// Ends the session. A query still running is stopped on the server first.
-pub fn Conn.close(move c: Conn) needs { mysql.Host } {
+pub fn Conn.close(move c: Conn) needs { mysql_adbc.Host } {
     if c.state is .Streaming { stop_on_server(c.canceller(), .Session) ?? () }
     if c.state is .Idle {
         c.deadline = deadline_after(1000)
@@ -580,12 +580,12 @@ pub fn Conn.canceller(c: Conn) -> Canceller { Canceller { config: c.config.clone
 /// Stops the query the session is running now, over a second connection to the same address. The
 /// query then fails with `Error.Cancelled`, unless it had already changed what it was going to.
 /// Fails with `Error.State` when nothing is running. A later query is never affected.
-pub fn Canceller.cancel(k: Canceller) needs { mysql.Host } fails { Error } { cancel_operation(k, .None)? }
+pub fn Canceller.cancel(k: Canceller) needs { mysql_adbc.Host } fails { Error } { cancel_operation(k, .None)? }
 
 /// Like `cancel`, but only when the running query was given `tag` in its `QueryOptions`.
-pub fn Canceller.cancel_tagged(k: Canceller, tag: u64) needs { mysql.Host } fails { Error } { cancel_operation(k, .Some(tag))? }
+pub fn Canceller.cancel_tagged(k: Canceller, tag: u64) needs { mysql_adbc.Host } fails { Error } { cancel_operation(k, .Some(tag))? }
 
-priv fn cancel_operation(k: Canceller, tag: Option<u64>) needs { mysql.Host } fails { Error } {
+priv fn cancel_operation(k: Canceller, tag: Option<u64>) needs { mysql_adbc.Host } fails { Error } {
     let number: u64 = operation_mark(k.operation, tag)?
     let deadline: u64 = deadline_after(k.config.connect_timeout_ms)
     let c: Conn = connect_by(k.config, k.peer, deadline)?
@@ -595,7 +595,7 @@ priv fn cancel_operation(k: Canceller, tag: Option<u64>) needs { mysql.Host } fa
 }
 
 /// Repeats the `KILL` until one is sure to have found the query, or the query is over.
-priv fn kill_operation(mut c: Conn, k: Canceller, number: u64, deadline: u64) needs { mysql.Host } fails { Error } {
+priv fn kill_operation(mut c: Conn, k: Canceller, number: u64, deadline: u64) needs { mysql_adbc.Host } fails { Error } {
     let pause_us: u64 = 1000
     while operation_aim(k.operation, number) is .Some(answered) {
         let killed: Result<u64, Error> = try { run_simple(mut c, "KILL QUERY ${k.id}")? }
@@ -616,7 +616,7 @@ priv fn kill_operation(mut c: Conn, k: Canceller, number: u64, deadline: u64) ne
 @derive(Copy)
 priv enum Stop { Query, Session }
 
-priv fn stop_on_server(k: Canceller, what: Stop) needs { mysql.Host } fails { Error } {
+priv fn stop_on_server(k: Canceller, what: Stop) needs { mysql_adbc.Host } fails { Error } {
     let c: Conn = connect_by(k.config, k.peer, deadline_after(k.config.connect_timeout_ms))?
     let killed: Result<u64, Error> = try { run_simple(mut c, if what is .Query { "KILL QUERY ${k.id}" } else { "KILL ${k.id}" })? }
     if killed is .Err(.Server(_)) | .Ok(_) {} else { c.state = .Broken }

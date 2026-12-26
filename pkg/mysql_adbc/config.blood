@@ -1,5 +1,5 @@
 /// How to reach a server, and `mysql://` URIs.
-namespace mysql
+namespace mysql_adbc
 
 /// `Required` always verifies the certificate chain and the host name. There is no mode that
 /// encrypts without verifying, and none that falls back to plaintext.
@@ -42,7 +42,7 @@ pub struct Config {
 impl std.Show for Config {
     /// Leaves out the password and the address.
     fn show(x: Self, mut s: str) {
-        s.push("mysql.Config { tls: ${x.tls}, compression: ${x.compression}, connect_timeout_ms: ${x.connect_timeout_ms} }")
+        s.push("mysql_adbc.Config { tls: ${x.tls}, compression: ${x.compression}, connect_timeout_ms: ${x.connect_timeout_ms} }")
     }
 }
 

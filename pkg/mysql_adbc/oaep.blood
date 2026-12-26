@@ -4,7 +4,7 @@
 /// `tls.rsa_modpow` is meant for public data, so its timing may depend on the padded message. That
 /// message is masked with a fresh seed on every login. Inside `pkg/tls` the constant-time power is
 /// within reach, and this belongs there.
-namespace mysql
+namespace mysql_adbc
 
 priv const OAEP_HASH: u64 = 20
 

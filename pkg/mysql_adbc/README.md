@@ -1,7 +1,8 @@
-# mysql
+# mysql_adbc
 
-A MySQL 8 client in pure Blood that streams results as Arrow record batches. No C library, no FFI,
-no `std.Unsafe`. [`pkg/adbc`](../adbc/README.md) wraps it as an ADBC driver.
+Reads MySQL 8 into Arrow, in pure Blood: it decodes the protocol straight into record batches, with no
+C library, no FFI and no `std.Unsafe`. [`pkg/adbc`](../adbc/README.md) makes an ADBC driver of it. It is
+not a general MySQL client: it has no connection pool and no `sql.Db` adapter.
 
 > [!WARNING]
 > TLS and authentication use Blood's own [`pkg/tls`](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/tls/README.md) and `std.crypto`, which are
@@ -10,15 +11,15 @@ no `std.Unsafe`. [`pkg/adbc`](../adbc/README.md) wraps it as an ADBC driver.
 ## Use
 
 ```blood
-let conn = mysql.Conn.connect(mysql.Config.from_uri("mysql://reader:secret@db.example/sales?tls_ca_file=/etc/ca.pem")?)?
+let conn = mysql_adbc.Conn.connect(mysql_adbc.Config.from_uri("mysql://reader:secret@db.example/sales?tls_ca_file=/etc/ca.pem")?)?
 defer conn.close()
 let _ = conn.run("SET NAMES utf8mb4, SESSION transaction_read_only = ON")?
 let _ = conn.run("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")?
-let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-01")], mysql.QueryOptions {})?
+let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-01")], mysql_adbc.QueryOptions {})?
 while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 ```
 
-Callers provide `mysql.Host`. Each `run` reports its own error. [`example/`](example/main.blood) is
+Callers provide `mysql_adbc.Host`. Each `run` reports its own error. [`example/`](example/main.blood) is
 a small program that writes a query's result as an Arrow IPC stream.
 
 ## Connecting

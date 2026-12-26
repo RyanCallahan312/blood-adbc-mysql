@@ -12,6 +12,6 @@ Package {
         Dep { name: "adbc" }
         Dep { name: "adbc.mysql", caps: [.Clock, .Fs, .Net, .Random] }
         Dep { name: "arrow", source: .Blood, caps: [] }
-        Dep { name: "mysql", caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "mysql_adbc", caps: [.Clock, .Fs, .Net, .Random] }
     ]
 }

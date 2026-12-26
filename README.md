@@ -1,8 +1,13 @@
-# MySQL and ADBC for Blood
+# MySQL to Arrow for Blood
 
-A MySQL 8 client written entirely in [Blood](https://github.com/anomalyco/blood), and an
-[ADBC](https://arrow.apache.org/adbc/) 1.1.0 driver on top of it. Query results stream as Arrow record
-batches, to Blood programs and, through a C ABI, to anything that loads ADBC drivers, such as Python.
+An [ADBC](https://arrow.apache.org/adbc/) 1.1.0 driver for MySQL 8, written entirely in
+[Blood](https://github.com/anomalyco/blood). It reads large query results as a stream of Arrow record
+batches, from Blood programs and, through a C ABI, from anything that loads ADBC drivers, such as Python.
+
+It is not a general MySQL client: there is no connection pool and no `sql.Db` adapter. Blood has a client
+like that in draft, in [#1025](https://github.com/anomalyco/blood/pull/1025) and
+[#1232](https://github.com/anomalyco/blood/pull/1232), as `mysql` and `sql.mysql`. The names here don't
+clash with those.
 
 There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.23,
 unpatched.
@@ -12,7 +17,7 @@ unpatched.
 
 | Package | What it is |
 | --- | --- |
-| [`pkg/mysql`](pkg/mysql/README.md) | The client: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
+| [`pkg/mysql_adbc`](pkg/mysql_adbc/README.md) | MySQL's protocol, decoded straight into Arrow: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
 | [`pkg/adbc`](pkg/adbc/README.md) | ADBC's vocabulary (`adbc`), the MySQL driver (`adbc.mysql`), and the C ABI (`adbc.cabi`), the only package that holds `std.Unsafe`. |
 
 > [!WARNING]
@@ -40,36 +45,36 @@ with dbapi.connect(driver="build/libadbc_driver_mysql.so", db_kwargs={"uri": uri
         table = cur.fetch_arrow_table()
 ```
 
-From a Blood program, add this to its `package.blood` and run `blood pkg lock`. The grants let the client's
+From a Blood program, add this to its `package.blood` and run `blood pkg lock`. The grants let its
 TLS packages read certificates and use the network:
 
 ```blood
 deps: [
     Dep {
-        name: "mysql"
-        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.1.0", path: "pkg/mysql" }
+        name: "mysql_adbc"
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.2.0", path: "pkg/mysql_adbc" }
         caps: [.Clock, .Fs, .Net, .Random]
     }
 ]
 grants: [
-    Grant { via: ["mysql", "tls"], caps: [.Fs] }
-    Grant { via: ["mysql", "tls.io"], caps: [.Fs, .Net] }
+    Grant { via: ["mysql_adbc", "tls"], caps: [.Fs] }
+    Grant { via: ["mysql_adbc", "tls.io"], caps: [.Fs, .Net] }
 ]
 ```
 
-Then, with `mysql.Host` provided ([a whole program](pkg/mysql/example/main.blood)):
+Then, with `mysql_adbc.Host` provided ([a whole program](pkg/mysql_adbc/example/main.blood)):
 
 ```blood
-let conn = mysql.Conn.connect(mysql.Config.from_uri("mysql://reader:secret@db.example/sales")?)?
+let conn = mysql_adbc.Conn.connect(mysql_adbc.Config.from_uri("mysql://reader:secret@db.example/sales")?)?
 defer conn.close()
-let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-01")], mysql.QueryOptions {})?
+let _ = conn.query("SELECT id, price FROM item WHERE day >= ?", [.Text("2024-01-01")], mysql_adbc.QueryOptions {})?
 while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 ```
 
 ## Does it work?
 
-All of this passed for v0.1.0 against MySQL 8.0.32 and 8.4.10, on Linux x86_64 and macOS arm64. One command
-runs it on your machine:
+All of this passed for v0.2.0 against MySQL 8.0.32 and 8.4.10 on macOS arm64, and on Linux x86_64 for
+v0.1.0, which differs only in package names. One command runs it on your machine:
 
 ```sh
 tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
@@ -96,7 +101,7 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 | 32 | 2.12M | 1.87M | 0.33 s against 1.29 s |
 
 The server is the bottleneck here, so the CPU column says more than the rows. This was an 18-core Mac busy
-with other work, which slows both. [DECISIONS.md](pkg/mysql/DECISIONS.md#speed) has more, including what the
+with other work, which slows both. [DECISIONS.md](pkg/mysql_adbc/DECISIONS.md#speed) has more, including what the
 client does when no server holds it back.
 
 ## For Blood's maintainers
@@ -105,7 +110,7 @@ Blood doesn't take outside pull requests, so this is a working demonstration ins
 stock release, that you can clone and run. I'd like to see them in Blood itself, and you're welcome to
 them under the MIT license.
 
-- **They fit the tree as they are.** `pkg/mysql` and `pkg/adbc` have the paths, manifests and style they
+- **They fit the tree as they are.** `pkg/mysql_adbc` and `pkg/adbc` have the paths, manifests and style they
   would have there. To move them, copy both folders and drop `source: .Blood` from their manifests.
 - **An in-tree version exists**, rebased on `dev` and passing `blood check`, `blood lint` and
   `tools/kaizen-check --strict`: [RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).
@@ -114,7 +119,7 @@ them under the MIT license.
     `pkg/tls`. Here it uses the exported `tls.rsa_modpow`, whose timing can depend on its input.
   - Connecting to a Unix socket could respect the connect timeout. `std.sys.Unix` has only a blocking
     connect; the in-tree version adds `connect_nonblocking`.
-- **What was hard to write in Blood** is listed in [DECISIONS.md](pkg/mysql/DECISIONS.md#friction-met-in-blood).
+- **What was hard to write in Blood** is listed in [DECISIONS.md](pkg/mysql_adbc/DECISIONS.md#friction-met-in-blood).
   The first two items make a failed C call look like a success, so they may matter beyond this driver.
 
 ## Limits

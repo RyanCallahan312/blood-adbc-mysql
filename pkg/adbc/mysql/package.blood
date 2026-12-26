@@ -1,5 +1,5 @@
-/// `adbc.mysql`: ADBC's database, connection and statement over `pkg/mysql`, for Blood callers and
-/// for `adbc.cabi`. Everything the ADBC layer knows about MySQL is here.
+/// `adbc.mysql`: ADBC's database, connection and statement over `pkg/mysql_adbc`, for Blood callers
+/// and for `adbc.cabi`. Everything the ADBC layer knows about MySQL is here.
 Package {
     name: "adbc.mysql"
     src: "."
@@ -7,7 +7,7 @@ Package {
     deps: [
         Dep { name: "adbc" }
         Dep { name: "arrow", source: .Blood, caps: [] }
-        Dep { name: "mysql", caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "mysql_adbc", caps: [.Clock, .Fs, .Net, .Random] }
     ]
     batches: [
         Batch { name: "adbc.mysql", include: ["pkg/adbc/mysql/*.blood"], exclude: ["pkg/adbc/mysql/*_tests.blood"] }

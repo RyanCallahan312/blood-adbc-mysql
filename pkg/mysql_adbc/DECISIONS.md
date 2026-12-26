@@ -1,6 +1,6 @@
 # Decisions
 
-Status: normative for `pkg/mysql` and `pkg/adbc`. Evidence comes from MySQL 8.0.32 and 8.4.10.
+Status: normative for `pkg/mysql_adbc` and `pkg/adbc`. Evidence comes from MySQL 8.0.32 and 8.4.10.
 
 ## Spikes
 
@@ -41,6 +41,11 @@ with a fresh random seed on every login, so timings of two logins don't describe
   running. Pointers C may leave NULL are declared `u64` and checked.
 - An export that traps also answers 0. Bodies run in an inner export that answers 1 on success, and
   anything else becomes an error.
+
+## The name says what it is for
+
+The package is `mysql_adbc`, not `mysql`, because its one job is reading MySQL into Arrow. That leaves `mysql` for a
+general client that returns rows of values and serves `sql.Db`.
 
 ## Smaller choices
 

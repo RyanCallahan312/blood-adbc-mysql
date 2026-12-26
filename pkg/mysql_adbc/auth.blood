@@ -1,5 +1,5 @@
 /// `caching_sha2_password`, the default since MySQL 8.0.
-namespace mysql
+namespace mysql_adbc
 
 priv const CACHING_SHA2: str = "caching_sha2_password"
 priv const FAST_AUTH_OK: u8 = 0x03

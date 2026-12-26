@@ -1,4 +1,4 @@
-namespace mysql
+namespace mysql_adbc
 
 test "a URI sets every part, decoded" {
     let c = Config.from_uri("mysql://us%40er:p%3Aw%2Fd@db.example:3307/main%20db?tls_ca_file=/ca.pem&compression=zstd&connect_timeout_ms=5")?

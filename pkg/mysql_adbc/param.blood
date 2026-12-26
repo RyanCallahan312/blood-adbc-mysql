@@ -1,6 +1,6 @@
 /// Bound parameters, sent as typed binary values beside the statement. They are never put into
 /// SQL text, so no quoting rule or `sql_mode` can turn a value into syntax.
-namespace mysql
+namespace mysql_adbc
 
 pub enum Param {
     Null

@@ -28,8 +28,8 @@ test "options apply whatever order they are set in, and unknown ones are refused
 }
 
 test "a server error keeps its number, SQLSTATE and meaning" {
-    let e = to_adbc(.Server(mysql.ServerError { code: 1146, sqlstate: "42S02" }))
+    let e = to_adbc(.Server(mysql_adbc.ServerError { code: 1146, sqlstate: "42S02" }))
     assert e.status is .NotFound && e.vendor_code == 1146 && e.sqlstate == "42S02"
-    assert to_adbc(.Server(mysql.ServerError { code: 1064, sqlstate: "42000" })).status is .InvalidArgument
+    assert to_adbc(.Server(mysql_adbc.ServerError { code: 1064, sqlstate: "42000" })).status is .InvalidArgument
     assert to_adbc(.Cancelled).status is .Cancelled
 }
