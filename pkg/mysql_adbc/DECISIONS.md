@@ -158,6 +158,40 @@ Separately, 100,000 synthetic 13-field schema exports and releases went from
 300,000 temporary Blood allocations to zero; imports fell from 33 to one per
 schema. The driver probes count the C blocks separately.
 
+### After integrating the new Arrow layout
+
+The [integrated in-tree driver](https://github.com/RyanCallahan312/blood/tree/c5e0be5092abd45d30309792a475c1b471cff4e0)
+uses the updated `PrimitiveBuilder<T>` for catalog metadata. The [dev update](https://github.com/RyanCallahan312/blood/tree/c706b306aa33ae378f13e73eac094dc6f749efbf)
+also changed the compiler, runtime and Arrow representation. Compare with the
+[optimized build before integration](https://github.com/RyanCallahan312/blood/tree/e18665e2bb8c0ea2a3c50a61db9589967b4f947f)
+from the five-driver trials below. This comparison measures the full update; it
+cannot attribute a gain to one change.
+
+Six rotating rounds each for timings and allocation probes. **Integrated / before
+integration / Go v0.9.0**. Same host, SQL, exact decimals, MySQL 8.4.10 and plain TCP
+as below. The runner verified types, values and nulls for two million rows × 13 columns
+before each series. Medians across fresh processes, rounding requests to whole numbers.
+
+| Workload | Wall s | CPU s | Peak MiB | Allocation requests |
+| --- | ---: | ---: | ---: | ---: |
+| stream ×1 | 1.078 / 1.086 / 1.967 | 0.204 / 0.240 / 2.367 | 78 / 77 / 105 | 3,878 / 3,878 / 67,783,728 |
+| stream ×8 | 0.920 / 0.915 / 1.073 | 0.201 / 0.242 / 2.686 | 104 / 106 / 163 | 4,431 / 4,431 / 67,788,889 |
+| stream ×32 | 0.898 / 0.912 / 1.083 | 0.235 / 0.276 / 2.984 | 190 / 192 / 349 | 6,783 / 6,783 / 67,813,406 |
+| table ×1 | 1.071 / 1.034 / 1.872 | 0.229 / 0.262 / 1.970 | 354 / 354 / 769 | 3,884 / 3,884 / 67,783,950 |
+| table ×8 | 1.006 / 0.983 / 1.122 | 0.227 / 0.263 / 2.664 | 355 / 356 / 754 | 4,455 / 4,455 / 67,789,144 |
+| table ×32 | 0.922 / 0.910 / 1.118 | 0.252 / 0.292 / 3.216 | 375 / 374 / 758 | 6,815 / 6,815 / 67,813,720 |
+
+The integrated build used 12–17% less scan CPU than the pre-integration build,
+winning all 36 CPU pairs but only 20 wall-time pairs. Allocation counts matched.
+A connection requested 9,523 / 9,547 / 21,440 bytes; 200 lookups requested
+2,517,840 / 2,722,640 / 11,820,396 bytes. Lookup p50 was 261 / 264 / 651 µs,
+p95 300 / 311 / 747 µs and p99 338 / 344 / 887 µs. The tails varied between
+runs of the same binaries; compare only within a run.
+
+Against Go the integrated build finished 36 of 36 scans faster, with 1.12–1.82×
+median throughput, 88–92% less client CPU and 26–54% less peak process RSS.
+[Method](https://github.com/RyanCallahan312/blood-adbc-mysql/blob/dd4a9fc0760a6e44e840dacbfd1fd522af505a6c/bench/README.md#in-tree-build-after-the-arrow-update) · [Timings](https://github.com/RyanCallahan312/blood-adbc-mysql/blob/dd4a9fc0760a6e44e840dacbfd1fd522af505a6c/bench/integrated-timings.jsonl) · [Allocations](https://github.com/RyanCallahan312/blood-adbc-mysql/blob/dd4a9fc0760a6e44e840dacbfd1fd522af505a6c/bench/integrated-allocations.jsonl)
+
 ### Layout changes against the previous builds and Go
 
 We ran the [in-tree driver](https://github.com/RyanCallahan312/blood/tree/e18665e2bb8c0ea2a3c50a61db9589967b4f947f),
@@ -229,7 +263,7 @@ lookups per driver, median p99 went from 1,820 to 1,859 µs in-tree and 1,863 to
 1,816 µs standalone. These trials don't show a consistent tail-latency improvement.
 [Interleaved observations](https://github.com/RyanCallahan312/blood-adbc-mysql/blob/88654f96141cb952181eb5aec96d9200ceae86ed/bench/layout-interleaved.jsonl)
 
-**Current in-tree / standalone / Go.** Throughput is rows divided by median wall time.
+**Optimized in-tree / standalone / Go, before the dev update.** Throughput is rows divided by median wall time.
 Peak RSS covers the client process. First batch includes setup and is the first worker
 to return rows. Streaming releases batches as it goes; table mode retains the full result.
 
