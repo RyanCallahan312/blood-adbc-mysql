@@ -6,7 +6,7 @@ nested ones and dictionaries included. [`adbc.cabi`](../adbc/README.md) is built
 
 ## Use in another workspace
 
-Blood 0.0.24 allows `std.Unsafe` only in a local FFI package, the compiler or the standard library.
+Blood 0.0.25 allows `std.Unsafe` only in a local FFI package, the compiler or the standard library.
 Even with callback and FFI approval, a fetched Git dependency cannot use it.
 
 Copy `pkg/arrow_cabi` from the release into your workspace, include it in `members`, and add this

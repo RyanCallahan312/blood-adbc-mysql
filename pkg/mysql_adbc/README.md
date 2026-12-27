@@ -5,7 +5,7 @@ C library, no FFI and no `std.Unsafe`. [`pkg/adbc`](../adbc/README.md) makes an 
 not a general MySQL client: it has no connection pool and no `sql.Db` adapter.
 
 > [!WARNING]
-> TLS and authentication use Blood's own [`pkg/tls`](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/tls/README.md) and `std.crypto`, which are
+> TLS and authentication use Blood's own [`pkg/tls`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/tls/README.md) and `std.crypto`, which are
 > pre-alpha and unaudited.
 
 ## Use

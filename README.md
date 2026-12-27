@@ -9,8 +9,7 @@ like that in draft, in [#1025](https://github.com/anomalyco/blood/pull/1025) and
 [#1232](https://github.com/anomalyco/blood/pull/1232), as `mysql` and `sql.mysql`. The names here don't
 clash with those.
 
-There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds on the released Blood 0.0.24,
-unpatched.
+There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds with unmodified Blood 0.0.25.
 
 **The same work as a pull request against Blood's own tree:
 [RyanCallahan312/blood#1](https://github.com/RyanCallahan312/blood/pull/1).**
@@ -27,7 +26,7 @@ unpatched.
 
 ## Try it
 
-With [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24) and Clang:
+With [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) and Clang:
 
 ```sh
 git clone https://github.com/RyanCallahan312/blood-adbc-mysql && cd blood-adbc-mysql
@@ -73,12 +72,13 @@ while conn.next_batch()? is .Some(batch) { use_rows(batch) }
 ```
 
 The three Blood packages `mysql_adbc`, `adbc` and [`adbc.mysql`](pkg/adbc/README.md#use-from-blood) work as Git
-dependencies. Build the C interfaces from a checkout: Blood 0.0.24 refuses `std.Unsafe` in a fetched package,
+dependencies. Build the C interfaces from a checkout: Blood 0.0.25 refuses `std.Unsafe` in a fetched package,
 even with FFI approval. To reuse just the Arrow C interfaces, [add them as a local workspace member](pkg/arrow_cabi/README.md#use-in-another-workspace).
 
 ## Does it work?
 
-We tested v0.3.0 on macOS arm64 against MySQL 8.0.32 and 8.4.10. Two conformance cases still fail.
+With Blood 0.0.25, all 76 Blood tests passed on macOS and Linux arm64. The live suite ran on
+macOS arm64 against MySQL 8.0.32 and 8.4.10. Two conformance cases still fail.
 Run the Blood tests and the live suite with:
 
 ```sh
@@ -112,8 +112,9 @@ paired scans faster. Across 50 fresh-process trials, median lookup latency was
 275 µs versus 705 µs. Compared with the previous standalone driver, p99 rose from
 1,193 to 1,472 µs. A separate interleaved check did not reproduce that increase.
 
-These are changes after v0.3.0. Ten rotating scan rounds and four separate allocation
-rounds compared both current and previous Blood builds with Go. All five returned matching
+These measurements predate the upgrade to Blood 0.0.25. Both standalone builds used
+Blood 0.0.24. Ten rotating scan rounds and four separate allocation rounds compared
+the optimized builds after v0.3.0 with their predecessors and Go. All five returned matching
 Arrow types, values and nulls for 13 columns over two million synthetic rows. MySQL 8.4.10
 ran on an 18-core arm64 Mac over plain TCP, with 10,000-row batches, streaming and retaining
 the table on 1, 8 and 32 connections. Allocation counters are runtime-specific.

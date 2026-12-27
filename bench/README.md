@@ -1,6 +1,6 @@
 # MySQL ADBC comparison
 
-From the repository root, with Blood 0.0.24, Docker Compose, Git, Go 1.27.5, a C toolchain,
+From the repository root, with Blood 0.0.25, Docker Compose, Git, Go 1.27.5, a C toolchain,
 OpenSSL (for test certificates) and uv:
 
 ```sh
@@ -72,8 +72,9 @@ tests/live/.cache/venv/bin/python bench/probes.py blood "$TREE" "$PROBE_DIR"
 ```
 
 Here `TREE` is the in-tree checkout; `PR_LIB` and `PROBE_DIR` are absolute output paths.
-Use the virtual environment from a previous standalone run. With Blood 0.0.24 back on
-your PATH, run from the standalone checkout (use `.so` on Linux):
+Use the virtual environment from a previous standalone run and the Blood version pinned in
+the standalone checkout (0.0.25 on `main`, 0.0.24 for the recorded runs). Run from that
+checkout, substituting `.so` on Linux:
 
 ```sh
 bench/run.sh adbc --runs 12 --baseline "$PR_LIB" --output timing.jsonl

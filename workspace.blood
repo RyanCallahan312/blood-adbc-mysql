@@ -2,5 +2,5 @@
 /// Blood's own tree, except that the reserved name `arrow.cabi` is `arrow_cabi` here.
 Workspace {
     members: ["pkg/**"]
-    toolchain: "0.0.24"
+    toolchain: "0.0.25"
 }
