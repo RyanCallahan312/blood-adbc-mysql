@@ -33,4 +33,34 @@ ConnectorX comparison.
 - Use `--modes point stream`, `--connections 1 8` or `--rows 200000` for a shorter run. Treat
   parallel timings as end-to-end results: all clients share the database and the host.
 
-See [decisions and measurements](../pkg/mysql_adbc/DECISIONS.md#speed) and [the 140 raw observations](mysql-8.4.10-arm64.jsonl).
+See [decisions and measurements](../pkg/mysql_adbc/DECISIONS.md#speed) and [the 140 standalone observations](mysql-8.4.10-arm64.jsonl).
+
+## Other measurements
+
+The logs here all use the same fixture and harness. The word `base` identifies the third
+library passed to `--baseline`. Each file starts its own trial numbering at zero.
+
+| Observations | Blood | Third library | Rounds |
+| --- | --- | --- | --- |
+| [Standalone](mysql-8.4.10-arm64.jsonl) | [optimized](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/aed267c2b85e359cc964e9ce9c7a09e560612adb) | — | 10 per case |
+| [Lookup before and after](lookup-before-after.jsonl) | optimized | [before](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/17168b7ccfdaee5785dc0f82d2788d63c4cbcf53) | 6 |
+| [In-tree](in-tree-8.4.10.jsonl) | [PR build](https://github.com/RyanCallahan312/blood/tree/edc157dfd8e30fb1e3f30ae7f7f300b4a26472d4) | — | 6 per case |
+| [Eight-connection control](in-tree-8-control.jsonl) | PR build | optimized standalone | 24 |
+
+For the lookup comparison, build the earlier checkout as a separate library and pass
+`--modes point --runs 6 --baseline "$BEFORE"` to `bench/run.sh adbc`.
+To time the in-tree build, first run the standalone comparison to build the Go library and
+set up the Python environment. With absolute library paths in `PR_LIB`, `GO_LIB` and `STANDALONE_LIB`, run:
+
+```sh
+(cd tests/live && docker compose up -d --wait)
+export ADBC_DRIVER="$PR_LIB"
+tests/live/.cache/venv/bin/python bench/adbc.py --go "$GO_LIB" --runs 6
+tests/live/.cache/venv/bin/python bench/adbc.py --go "$GO_LIB" --runs 24 \
+    --modes table --connections 8 --baseline "$STANDALONE_LIB"
+(cd tests/live && docker compose down -v)
+```
+
+Pool all 30
+in-tree and Go eight-connection table observations per driver to reproduce the reported median;
+the control file's `base` observations are separate.
