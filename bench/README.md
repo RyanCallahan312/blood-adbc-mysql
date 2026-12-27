@@ -137,6 +137,32 @@ ADBC_DRIVER="$STANDALONE_LIB" tests/live/.cache/venv/bin/python bench/interleave
 (cd tests/live && docker compose down -v)
 ```
 
+### In-tree build after the Arrow update
+
+The PR then integrated [a newer dev](https://github.com/RyanCallahan312/blood/tree/c706b306aa33ae378f13e73eac094dc6f749efbf),
+including changes to Arrow array layouts and builders. A second six-round comparison used the
+same fixture and Go build. `blood` is the [integrated build](https://github.com/RyanCallahan312/blood/tree/c5e0be5092abd45d30309792a475c1b471cff4e0),
+`base` the [in-tree build before integration](https://github.com/RyanCallahan312/blood/tree/e18665e2bb8c0ea2a3c50a61db9589967b4f947f),
+and `go` the same pinned Go revision. For the integrated library and probe, build the compiler
+from that checkout with its verified 0.0.25 seed (`blood build --dev blood.drive.main`).
+Use the previous development compiler for the pre-integration library and probe. The runner
+and Go libraries are the same ones as in the five-driver comparison.
+
+After building the libraries, run from the standalone checkout with the same Python environment
+and test certificates as above. As before, use absolute paths to the respective shared libraries.
+
+```sh
+(cd tests/live && docker compose up -d --wait)
+PY=tests/live/.cache/venv/bin/python
+ADBC_DRIVER="$INTEGRATED_LIB" "$PY" bench/adbc.py --go "$GO_LIB" --baseline "$TREE_LIB" \
+  --runs 6 --output integrated-timings.jsonl
+ADBC_DRIVER="$INTEGRATED_PROBE" "$PY" bench/adbc.py --allocations --go "$GO_PROBE" \
+  --baseline "$TREE_PROBE" --runs 6 --output integrated-allocations.jsonl
+(cd tests/live && docker compose down -v)
+```
+
+[Timing observations](integrated-timings.jsonl) · [Allocation observations](integrated-allocations.jsonl)
+
 ### Measured revisions
 
 These earlier measurements use three drivers. In the table, `go` is always the same pinned upstream source.

@@ -1,0 +1,126 @@
+{"mode": "point", "connections": 1, "client": "blood", "trial": 0, "rows": 2000000, "open_ms": 2.4751669843681157, "p50_us": 250.8545, "p95_us": 292.958, "p99_us": 308.625, "cpu": 0.012480000000000005, "mib": 71.984375}
+{"mode": "point", "connections": 1, "client": "go", "trial": 0, "rows": 2000000, "open_ms": 6.934124976396561, "p50_us": 657.8335, "p95_us": 733.583, "p99_us": 1011.917, "cpu": 0.20864, "mib": 91.0625}
+{"mode": "point", "connections": 1, "client": "base", "trial": 0, "rows": 2000000, "open_ms": 3.722459019627422, "p50_us": 258.875, "p95_us": 296.459, "p99_us": 337.292, "cpu": 0.013000999999999985, "mib": 71.984375}
+{"mode": "point", "connections": 1, "client": "base", "trial": 1, "rows": 2000000, "open_ms": 2.7613749844022095, "p50_us": 265.7915, "p95_us": 305.333, "p99_us": 351.75, "cpu": 0.013330999999999996, "mib": 71.953125}
+{"mode": "point", "connections": 1, "client": "go", "trial": 1, "rows": 2000000, "open_ms": 6.90558401402086, "p50_us": 636.4165, "p95_us": 731.083, "p99_us": 785.792, "cpu": 0.203887, "mib": 90.8125}
+{"mode": "point", "connections": 1, "client": "blood", "trial": 1, "rows": 2000000, "open_ms": 3.090334008447826, "p50_us": 265.33299999999997, "p95_us": 308.125, "p99_us": 358.167, "cpu": 0.013300000000000006, "mib": 71.9375}
+{"mode": "point", "connections": 1, "client": "go", "trial": 2, "rows": 2000000, "open_ms": 6.868917029350996, "p50_us": 639.2294999999999, "p95_us": 706.041, "p99_us": 752.417, "cpu": 0.205549, "mib": 90.546875}
+{"mode": "point", "connections": 1, "client": "base", "trial": 2, "rows": 2000000, "open_ms": 2.862250024918467, "p50_us": 273.77049999999997, "p95_us": 361.542, "p99_us": 601.584, "cpu": 0.01424199999999999, "mib": 71.890625}
+{"mode": "point", "connections": 1, "client": "blood", "trial": 2, "rows": 2000000, "open_ms": 2.43462499929592, "p50_us": 264.5, "p95_us": 297.75, "p99_us": 341.292, "cpu": 0.013224999999999987, "mib": 72.03125}
+{"mode": "point", "connections": 1, "client": "blood", "trial": 3, "rows": 2000000, "open_ms": 2.5417080032639205, "p50_us": 259.58299999999997, "p95_us": 302.792, "p99_us": 333.917, "cpu": 0.012739000000000014, "mib": 71.984375}
+{"mode": "point", "connections": 1, "client": "base", "trial": 3, "rows": 2000000, "open_ms": 2.3768749670125544, "p50_us": 264.354, "p95_us": 309.042, "p99_us": 337.458, "cpu": 0.013039999999999996, "mib": 71.96875}
+{"mode": "point", "connections": 1, "client": "go", "trial": 3, "rows": 2000000, "open_ms": 7.062582997605205, "p50_us": 676.3335, "p95_us": 802.792, "p99_us": 848.625, "cpu": 0.21415599999999999, "mib": 90.84375}
+{"mode": "point", "connections": 1, "client": "base", "trial": 4, "rows": 2000000, "open_ms": 3.491958021186292, "p50_us": 264.3545, "p95_us": 315.792, "p99_us": 350.792, "cpu": 0.013176999999999994, "mib": 71.921875}
+{"mode": "point", "connections": 1, "client": "blood", "trial": 4, "rows": 2000000, "open_ms": 2.362208964768797, "p50_us": 260.97900000000004, "p95_us": 311.125, "p99_us": 362.0, "cpu": 0.013207999999999998, "mib": 71.84375}
+{"mode": "point", "connections": 1, "client": "go", "trial": 4, "rows": 2000000, "open_ms": 6.966250017285347, "p50_us": 644.125, "p95_us": 761.375, "p99_us": 924.5, "cpu": 0.211586, "mib": 90.453125}
+{"mode": "point", "connections": 1, "client": "go", "trial": 5, "rows": 2000000, "open_ms": 9.1362499515526, "p50_us": 707.834, "p95_us": 932.458, "p99_us": 1331.5, "cpu": 0.220389, "mib": 91.40625}
+{"mode": "point", "connections": 1, "client": "blood", "trial": 5, "rows": 2000000, "open_ms": 2.3735000286251307, "p50_us": 261.52099999999996, "p95_us": 290.459, "p99_us": 327.375, "cpu": 0.012819000000000011, "mib": 71.9375}
+{"mode": "point", "connections": 1, "client": "base", "trial": 5, "rows": 2000000, "open_ms": 2.3728329688310623, "p50_us": 262.04150000000004, "p95_us": 312.708, "p99_us": 331.583, "cpu": 0.013097999999999999, "mib": 71.921875}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 0, "rows": 2000000, "wall": 1.1118242089869455, "cpu": 0.204951, "mib": 76.8125, "first_ms": 8.002083981409669}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.8543744580238126, "cpu": 2.251811, "mib": 104.84375, "first_ms": 18.49954202771187}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 0, "rows": 2000000, "wall": 1.1231064589810558, "cpu": 0.244298, "mib": 76.71875, "first_ms": 8.421583974268287}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 1, "rows": 2000000, "wall": 1.0683144999784417, "cpu": 0.234648, "mib": 76.828125, "first_ms": 7.6004170114174485}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.886774290993344, "cpu": 2.268988, "mib": 104.921875, "first_ms": 17.877290956676006}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 1, "rows": 2000000, "wall": 1.0507044999976642, "cpu": 0.20185799999999998, "mib": 78.15625, "first_ms": 7.181541994214058}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.9050871250219643, "cpu": 2.293616, "mib": 104.828125, "first_ms": 18.495374999474734}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 2, "rows": 2000000, "wall": 0.8412863329867832, "cpu": 0.22003100000000003, "mib": 76.78125, "first_ms": 7.008666987530887}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 2, "rows": 2000000, "wall": 1.0354392500012182, "cpu": 0.20357300000000003, "mib": 78.09375, "first_ms": 6.99362502200529}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 3, "rows": 2000000, "wall": 1.0566648339736275, "cpu": 0.19954600000000003, "mib": 76.859375, "first_ms": 8.251834020484239}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 3, "rows": 2000000, "wall": 1.0808437499799766, "cpu": 0.236319, "mib": 76.8125, "first_ms": 9.859499987214804}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 3, "rows": 2000000, "wall": 2.0289735419792123, "cpu": 2.4412659999999997, "mib": 105.8125, "first_ms": 18.72658298816532}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 4, "rows": 2000000, "wall": 1.0904692090116441, "cpu": 0.24752, "mib": 78.265625, "first_ms": 8.404374995734543}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 4, "rows": 2000000, "wall": 1.165737875038758, "cpu": 0.21954, "mib": 77.75, "first_ms": 7.729875040240586}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 4, "rows": 2000000, "wall": 2.0642419999931008, "cpu": 2.479114, "mib": 104.546875, "first_ms": 18.529249995481223}
+{"mode": "stream", "connections": 1, "client": "go", "trial": 5, "rows": 2000000, "wall": 2.051803916983772, "cpu": 2.4803610000000003, "mib": 105.09375, "first_ms": 19.235291983932257}
+{"mode": "stream", "connections": 1, "client": "blood", "trial": 5, "rows": 2000000, "wall": 1.098989000020083, "cpu": 0.20775499999999997, "mib": 78.109375, "first_ms": 8.401583007071167}
+{"mode": "stream", "connections": 1, "client": "base", "trial": 5, "rows": 2000000, "wall": 1.1316055419738404, "cpu": 0.26064, "mib": 79.984375, "first_ms": 13.922791986260563}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 0, "rows": 2000000, "wall": 0.9032124590012245, "cpu": 0.20065200000000002, "mib": 105.703125, "first_ms": 32.93899999698624}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.0522737500141375, "cpu": 2.674479, "mib": 163.625, "first_ms": 43.37054101051763}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 0, "rows": 2000000, "wall": 0.9046229999512434, "cpu": 0.23992600000000003, "mib": 108.234375, "first_ms": 44.36708299908787}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 1, "rows": 2000000, "wall": 0.8996150000020862, "cpu": 0.24022100000000002, "mib": 104.640625, "first_ms": 35.72049998911098}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.0670526669709943, "cpu": 2.664496, "mib": 163.21875, "first_ms": 43.60191698651761}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 1, "rows": 2000000, "wall": 0.9148355000070296, "cpu": 0.20261999999999997, "mib": 104.421875, "first_ms": 39.8819160182029}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.0719060830306262, "cpu": 2.7007060000000003, "mib": 171.1875, "first_ms": 34.36920803505927}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 2, "rows": 2000000, "wall": 0.9279089170158841, "cpu": 0.244311, "mib": 107.296875, "first_ms": 44.90125004667789}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 2, "rows": 2000000, "wall": 0.8989812919753604, "cpu": 0.200325, "mib": 101.703125, "first_ms": 42.42483398411423}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 3, "rows": 2000000, "wall": 0.9256728749605827, "cpu": 0.199169, "mib": 104.15625, "first_ms": 41.35650000534952}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 3, "rows": 2000000, "wall": 0.933999374974519, "cpu": 0.240904, "mib": 104.78125, "first_ms": 41.85087501537055}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 3, "rows": 2000000, "wall": 1.127184542012401, "cpu": 2.6971450000000003, "mib": 163.359375, "first_ms": 45.449124998413026}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 4, "rows": 2000000, "wall": 0.921000708010979, "cpu": 0.245253, "mib": 106.859375, "first_ms": 34.86562496982515}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 4, "rows": 2000000, "wall": 0.936613583995495, "cpu": 0.20226299999999997, "mib": 104.390625, "first_ms": 43.083124968688935}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 4, "rows": 2000000, "wall": 1.0735561669571325, "cpu": 2.704361, "mib": 163.140625, "first_ms": 38.96808298304677}
+{"mode": "stream", "connections": 8, "client": "go", "trial": 5, "rows": 2000000, "wall": 1.074688165972475, "cpu": 2.658803, "mib": 162.984375, "first_ms": 46.92412499571219}
+{"mode": "stream", "connections": 8, "client": "blood", "trial": 5, "rows": 2000000, "wall": 0.9419574580388144, "cpu": 0.21259300000000003, "mib": 108.4375, "first_ms": 38.045499997679144}
+{"mode": "stream", "connections": 8, "client": "base", "trial": 5, "rows": 2000000, "wall": 0.908043707953766, "cpu": 0.24226099999999998, "mib": 104.578125, "first_ms": 33.26100000413135}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 0, "rows": 2000000, "wall": 0.9094692079816014, "cpu": 0.236624, "mib": 192.171875, "first_ms": 54.66862500179559}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.1065237500006333, "cpu": 2.9895099999999997, "mib": 350.4375, "first_ms": 178.71787498006597}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 0, "rows": 2000000, "wall": 0.9324406670057215, "cpu": 0.280642, "mib": 191.71875, "first_ms": 120.4496250138618}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 1, "rows": 2000000, "wall": 0.9454163750051521, "cpu": 0.28185400000000005, "mib": 194.65625, "first_ms": 105.37029203260317}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.0914604169665836, "cpu": 3.034901, "mib": 347.0, "first_ms": 149.96195799903944}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 1, "rows": 2000000, "wall": 0.9093771670013666, "cpu": 0.23658, "mib": 190.0625, "first_ms": 121.5100419940427}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.1257230840274133, "cpu": 2.919036, "mib": 352.5, "first_ms": 167.71958401659504}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 2, "rows": 2000000, "wall": 0.9105991249671206, "cpu": 0.277139, "mib": 191.515625, "first_ms": 98.44487498048693}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 2, "rows": 2000000, "wall": 0.875745499972254, "cpu": 0.233529, "mib": 189.453125, "first_ms": 92.18145895283669}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 3, "rows": 2000000, "wall": 0.8826573750120588, "cpu": 0.23217100000000002, "mib": 189.890625, "first_ms": 90.24483402026817}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 3, "rows": 2000000, "wall": 0.8841782920062542, "cpu": 0.274332, "mib": 182.546875, "first_ms": 68.96745797712356}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 3, "rows": 2000000, "wall": 1.0745352080557495, "cpu": 3.0115779999999996, "mib": 354.125, "first_ms": 130.14229101827368}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 4, "rows": 2000000, "wall": 0.8844650000100955, "cpu": 0.274592, "mib": 189.390625, "first_ms": 87.28387503651902}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 4, "rows": 2000000, "wall": 0.8858555000042543, "cpu": 0.234752, "mib": 185.953125, "first_ms": 95.12741700746119}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 4, "rows": 2000000, "wall": 1.0612038330291398, "cpu": 2.973658, "mib": 343.203125, "first_ms": 176.38733302010223}
+{"mode": "stream", "connections": 32, "client": "go", "trial": 5, "rows": 2000000, "wall": 1.0617828340036795, "cpu": 2.979247, "mib": 342.390625, "first_ms": 104.2035419959575}
+{"mode": "stream", "connections": 32, "client": "blood", "trial": 5, "rows": 2000000, "wall": 0.9280267920112237, "cpu": 0.234982, "mib": 182.234375, "first_ms": 103.49083296023309}
+{"mode": "stream", "connections": 32, "client": "base", "trial": 5, "rows": 2000000, "wall": 0.9133685000124387, "cpu": 0.275044, "mib": 194.90625, "first_ms": 82.45458302553743}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 0, "rows": 2000000, "wall": 1.1087946660118178, "cpu": 0.23318, "mib": 353.421875, "first_ms": 8.484499994665384}
+{"mode": "table", "connections": 1, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.9032809589989483, "cpu": 2.0005830000000002, "mib": 773.921875, "first_ms": 18.992249970324337}
+{"mode": "table", "connections": 1, "client": "base", "trial": 0, "rows": 2000000, "wall": 1.0234856670140289, "cpu": 0.261791, "mib": 353.796875, "first_ms": 8.877124986611307}
+{"mode": "table", "connections": 1, "client": "base", "trial": 1, "rows": 2000000, "wall": 1.0913675419869833, "cpu": 0.26647699999999996, "mib": 353.765625, "first_ms": 10.159583005588502}
+{"mode": "table", "connections": 1, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.878086666984018, "cpu": 1.9789109999999999, "mib": 769.765625, "first_ms": 21.688499953597784}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 1, "rows": 2000000, "wall": 1.0572272089775652, "cpu": 0.231063, "mib": 353.53125, "first_ms": 9.774166974239051}
+{"mode": "table", "connections": 1, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.8806908339611255, "cpu": 1.9791329999999998, "mib": 781.171875, "first_ms": 19.00749997003004}
+{"mode": "table", "connections": 1, "client": "base", "trial": 2, "rows": 2000000, "wall": 1.0308055420173332, "cpu": 0.26022900000000004, "mib": 353.765625, "first_ms": 7.563874998595566}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 2, "rows": 2000000, "wall": 1.0855423749890178, "cpu": 0.229164, "mib": 353.5625, "first_ms": 9.102958021685481}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 3, "rows": 2000000, "wall": 1.0239537910092622, "cpu": 0.224133, "mib": 353.578125, "first_ms": 8.079166000243276}
+{"mode": "table", "connections": 1, "client": "base", "trial": 3, "rows": 2000000, "wall": 1.1921327079762705, "cpu": 0.272279, "mib": 353.78125, "first_ms": 7.503540953621268}
+{"mode": "table", "connections": 1, "client": "go", "trial": 3, "rows": 2000000, "wall": 1.8624129579984583, "cpu": 1.960553, "mib": 765.65625, "first_ms": 19.075249962043017}
+{"mode": "table", "connections": 1, "client": "base", "trial": 4, "rows": 2000000, "wall": 1.0376899170223624, "cpu": 0.261243, "mib": 354.03125, "first_ms": 10.706417029723525}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 4, "rows": 2000000, "wall": 1.0986857920070179, "cpu": 0.22938399999999998, "mib": 353.671875, "first_ms": 8.947875001467764}
+{"mode": "table", "connections": 1, "client": "go", "trial": 4, "rows": 2000000, "wall": 1.8615794589859433, "cpu": 1.960682, "mib": 765.28125, "first_ms": 18.66358402185142}
+{"mode": "table", "connections": 1, "client": "go", "trial": 5, "rows": 2000000, "wall": 1.8662877500173636, "cpu": 1.958878, "mib": 768.671875, "first_ms": 22.834083007182926}
+{"mode": "table", "connections": 1, "client": "blood", "trial": 5, "rows": 2000000, "wall": 1.0036827079602517, "cpu": 0.22418299999999997, "mib": 353.625, "first_ms": 7.457957952283323}
+{"mode": "table", "connections": 1, "client": "base", "trial": 5, "rows": 2000000, "wall": 0.9979798750136979, "cpu": 0.255472, "mib": 353.75, "first_ms": 7.378584006801248}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 0, "rows": 2000000, "wall": 0.8842693750048056, "cpu": 0.21995, "mib": 355.265625, "first_ms": 35.2889170171693}
+{"mode": "table", "connections": 8, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.0672641249839216, "cpu": 2.633081, "mib": 793.59375, "first_ms": 46.080000000074506}
+{"mode": "table", "connections": 8, "client": "base", "trial": 0, "rows": 2000000, "wall": 0.8948246669606306, "cpu": 0.26048699999999997, "mib": 355.625, "first_ms": 35.052499966695905}
+{"mode": "table", "connections": 8, "client": "base", "trial": 1, "rows": 2000000, "wall": 0.8983080000034533, "cpu": 0.255501, "mib": 355.484375, "first_ms": 37.00145799666643}
+{"mode": "table", "connections": 8, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.0380552919814363, "cpu": 2.615365, "mib": 805.171875, "first_ms": 50.00041698804125}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 1, "rows": 2000000, "wall": 1.0364752910099924, "cpu": 0.22833199999999998, "mib": 355.265625, "first_ms": 33.48762501263991}
+{"mode": "table", "connections": 8, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.1348153749713674, "cpu": 2.663285, "mib": 734.5625, "first_ms": 49.64654200011864}
+{"mode": "table", "connections": 8, "client": "base", "trial": 2, "rows": 2000000, "wall": 1.0691217500134371, "cpu": 0.266157, "mib": 355.375, "first_ms": 35.487250017467886}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 2, "rows": 2000000, "wall": 1.0172043329803273, "cpu": 0.226732, "mib": 355.28125, "first_ms": 36.93804203066975}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 3, "rows": 2000000, "wall": 1.0419842090341263, "cpu": 0.227066, "mib": 355.265625, "first_ms": 29.28133402019739}
+{"mode": "table", "connections": 8, "client": "base", "trial": 3, "rows": 2000000, "wall": 1.0218602090026252, "cpu": 0.266953, "mib": 355.640625, "first_ms": 35.27333401143551}
+{"mode": "table", "connections": 8, "client": "go", "trial": 3, "rows": 2000000, "wall": 1.1649342500022613, "cpu": 2.669489, "mib": 746.96875, "first_ms": 51.775457977782935}
+{"mode": "table", "connections": 8, "client": "base", "trial": 4, "rows": 2000000, "wall": 1.0108798340079375, "cpu": 0.26345599999999997, "mib": 355.734375, "first_ms": 29.77087500039488}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 4, "rows": 2000000, "wall": 0.9938359999796376, "cpu": 0.224315, "mib": 355.46875, "first_ms": 42.23912500310689}
+{"mode": "table", "connections": 8, "client": "go", "trial": 4, "rows": 2000000, "wall": 1.1456876249867491, "cpu": 2.668304, "mib": 746.296875, "first_ms": 52.008749975357205}
+{"mode": "table", "connections": 8, "client": "go", "trial": 5, "rows": 2000000, "wall": 1.109697417006828, "cpu": 2.665683, "mib": 761.28125, "first_ms": 56.921917013823986}
+{"mode": "table", "connections": 8, "client": "blood", "trial": 5, "rows": 2000000, "wall": 0.9836152080097236, "cpu": 0.23033299999999998, "mib": 355.3125, "first_ms": 32.49820799101144}
+{"mode": "table", "connections": 8, "client": "base", "trial": 5, "rows": 2000000, "wall": 0.9542504999553785, "cpu": 0.262877, "mib": 355.875, "first_ms": 41.84595897095278}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 0, "rows": 2000000, "wall": 0.9660731669864617, "cpu": 0.25589, "mib": 374.296875, "first_ms": 118.94229199970141}
+{"mode": "table", "connections": 32, "client": "go", "trial": 0, "rows": 2000000, "wall": 1.1323315830086358, "cpu": 3.257648, "mib": 755.046875, "first_ms": 170.9549580118619}
+{"mode": "table", "connections": 32, "client": "base", "trial": 0, "rows": 2000000, "wall": 0.9587866250076331, "cpu": 0.29732099999999995, "mib": 374.78125, "first_ms": 118.65600000601262}
+{"mode": "table", "connections": 32, "client": "base", "trial": 1, "rows": 2000000, "wall": 0.9913720830227248, "cpu": 0.29788800000000004, "mib": 374.625, "first_ms": 93.32095802528784}
+{"mode": "table", "connections": 32, "client": "go", "trial": 1, "rows": 2000000, "wall": 1.1534624579944648, "cpu": 3.107172, "mib": 747.25, "first_ms": 219.58295797230676}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 1, "rows": 2000000, "wall": 0.9855481670238078, "cpu": 0.259238, "mib": 376.21875, "first_ms": 173.4622080111876}
+{"mode": "table", "connections": 32, "client": "go", "trial": 2, "rows": 2000000, "wall": 1.1913322909967974, "cpu": 3.231491, "mib": 784.09375, "first_ms": 156.69891599100083}
+{"mode": "table", "connections": 32, "client": "base", "trial": 2, "rows": 2000000, "wall": 0.9065908750053495, "cpu": 0.293669, "mib": 374.125, "first_ms": 116.9305419898592}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 2, "rows": 2000000, "wall": 0.9528126670047641, "cpu": 0.25364699999999996, "mib": 373.765625, "first_ms": 136.05454203207046}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 3, "rows": 2000000, "wall": 0.8912267080158927, "cpu": 0.24971400000000002, "mib": 374.703125, "first_ms": 135.8456660527736}
+{"mode": "table", "connections": 32, "client": "base", "trial": 3, "rows": 2000000, "wall": 0.9127123329672031, "cpu": 0.28986, "mib": 373.796875, "first_ms": 110.82637496292591}
+{"mode": "table", "connections": 32, "client": "go", "trial": 3, "rows": 2000000, "wall": 1.102669583982788, "cpu": 3.15978, "mib": 766.6875, "first_ms": 133.5879170219414}
+{"mode": "table", "connections": 32, "client": "base", "trial": 4, "rows": 2000000, "wall": 0.8971091249841265, "cpu": 0.285531, "mib": 374.609375, "first_ms": 102.69729199353606}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 4, "rows": 2000000, "wall": 0.8921495419926941, "cpu": 0.24844100000000002, "mib": 374.0, "first_ms": 109.45950000314042}
+{"mode": "table", "connections": 32, "client": "go", "trial": 4, "rows": 2000000, "wall": 1.0546894579892978, "cpu": 3.2628229999999996, "mib": 760.203125, "first_ms": 130.6541669764556}
+{"mode": "table", "connections": 32, "client": "go", "trial": 5, "rows": 2000000, "wall": 1.0744225829839706, "cpu": 3.199561, "mib": 735.78125, "first_ms": 130.64966700039804}
+{"mode": "table", "connections": 32, "client": "blood", "trial": 5, "rows": 2000000, "wall": 0.8877047499991022, "cpu": 0.247697, "mib": 375.046875, "first_ms": 62.507082999218255}
+{"mode": "table", "connections": 32, "client": "base", "trial": 5, "rows": 2000000, "wall": 0.8900147920357995, "cpu": 0.288575, "mib": 373.953125, "first_ms": 91.5965000167489}
