@@ -90,7 +90,8 @@ def compare(rows, runs):
             print(f"| {conns} | {c} | {rows / wall / 1e6:.2f}M | {cpu:.2f} s | {mib:.0f} MiB |", flush=True)
 
 
-if len(sys.argv) > 1 and sys.argv[1] in CLIENTS:
-    one(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
-else:
-    compare(int(sys.argv[1]) if len(sys.argv) > 1 else 2_000_000, int(sys.argv[2]) if len(sys.argv) > 2 else 9)
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] in CLIENTS:
+        one(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
+    else:
+        compare(int(sys.argv[1]) if len(sys.argv) > 1 else 2_000_000, int(sys.argv[2]) if len(sys.argv) > 2 else 9)

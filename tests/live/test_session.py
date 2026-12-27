@@ -87,6 +87,29 @@ class Proxy:
             x.close()
 
 
+def test_repeated_binds_keep_their_types(cur):
+    # Reusing MySQL's first inferred type can turn "012" into 12 and "abc" into 0.
+    for value in (42, 17, "012", "abc", None, 1.25, "1.22", -1):
+        cur.execute("SELECT ? AS v", (value,))
+        assert cur.fetchall() == [(value,)]
+
+
+def test_one_prepare_for_repeated_lookups(cur):
+    def counts():
+        cur.execute("SHOW SESSION STATUS LIKE 'Com_stmt_%'")
+        return {name: int(value) for name, value in cur.fetchall()}
+
+    before = counts()
+    for i in range(1, 21):
+        cur.execute("SELECT name FROM bench WHERE id = ?", (i,))
+        assert cur.fetchall() == [(f"synthetic item number {i}",)]
+    after = counts()
+    # The second SHOW is itself one prepare and execute.
+    assert after["Com_stmt_prepare"] - before["Com_stmt_prepare"] == 2
+    assert after["Com_stmt_execute"] - before["Com_stmt_execute"] == 21
+    assert after["Com_stmt_close"] - before["Com_stmt_close"] == 2
+
+
 def test_setup_statements_fail_separately(cur):
     cur.execute(
         "SET NAMES utf8mb4, SESSION transaction_isolation = 'REPEATABLE-READ', SESSION transaction_read_only = ON, SESSION max_execution_time = 12345"
