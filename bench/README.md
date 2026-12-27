@@ -23,6 +23,7 @@ ConnectorX comparison.
 - Each trial starts a fresh Python process per driver, reversing the order each round. Timing starts
   after imports. The printed summaries are medians. JSON Lines output contains one row per process
   and must be a new file. Use `--baseline PATH` to include another Blood library in rotating order.
+  Repeat it for more libraries (`base`, `base2`, `base3`, in argument order).
 - `point`: time the first connection separately (`open_ms`), then use one cursor for 20 warmups
   and 200 parameterized primary-key lookups. Report per-process p50/p95/p99 from execute through
   fetching the Arrow table, in microseconds. CPU seconds cover all 200 lookups and ID checks.
@@ -34,7 +35,7 @@ ConnectorX comparison.
 - Use `--modes point stream`, `--connections 1 8` or `--rows 200000` for a shorter run. Treat
   parallel timings as end-to-end results: all clients share the database and the host.
 
-See [results](../pkg/mysql_adbc/DECISIONS.md#speed) · [timings](read-timings.jsonl) · [allocation counts](read-allocations.jsonl).
+See [results](../pkg/mysql_adbc/DECISIONS.md#speed) · [timings](layout-timings.jsonl) · [allocation counts](layout-allocations.jsonl).
 
 ## Allocation measurements
 
@@ -85,9 +86,60 @@ with `bench/adbc.py --allocations`, in place of the release libraries in the exa
 With three drivers, the harness rotates the order as well as reversing it, so each driver
 occupies each position equally often every six rounds.
 
+### Comparing layout changes
+
+These runs add the **previous** standalone and in-tree builds to the two new libraries and Go.
+All five are verified against the same rows before each run. The positions rotate each pair
+of trials, reversing within the pair; over ten rounds each driver occupies each position twice.
+
+| Client | Revision |
+| --- | --- |
+| `blood` | [standalone](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/48f390776b333fcfb869ff075d993162dd4ce4a4) |
+| `go` | [Go v0.9.0](https://github.com/adbc-drivers/mysql/tree/daa1ac20d1708b24d892051a032671e3d379fb39/go) |
+| `base` | [in-tree](https://github.com/RyanCallahan312/blood/tree/e18665e2bb8c0ea2a3c50a61db9589967b4f947f) |
+| `base2` | [previous standalone](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/6fc650927887731dded816aee3d1d0e5be738d9d) |
+| `base3` | [previous in-tree](https://github.com/RyanCallahan312/blood/tree/635f410d0a83be413c8fff59b95ffe31d75195e0) |
+
+Use the listed revisions for the driver libraries and this checkout's benchmark harness.
+Build the other three libraries and their probes as above, each from its own checkout.
+Both in-tree builds used the [development compiler](https://github.com/RyanCallahan312/blood/tree/d6681ea4b661cb52d3d67b20bc081cf01a284d91);
+both standalone builds used Blood 0.0.24. Each path below names a shared library.
+The four allocation rounds use the first four orders; only timings use all ten.
+
+```sh
+bench/run.sh adbc --runs 10 --output layout-timings.jsonl \
+  --baseline "$TREE_LIB" --baseline "$OLD_STANDALONE_LIB" --baseline "$OLD_TREE_LIB"
+bench/run.sh allocations --runs 4 --output layout-allocations.jsonl \
+  --baseline "$TREE_PROBE" --baseline "$OLD_STANDALONE_PROBE" --baseline "$OLD_TREE_PROBE"
+```
+
+[Timing observations](layout-timings.jsonl) · [Allocation observations](layout-allocations.jsonl)
+
+The first ten rounds showed much more variation at p95 and p99 than at p50. To check
+whether that was repeatable, we added [40 fresh-process lookup rounds](layout-lookups.jsonl)
+with the same five libraries. Pool the 10 and 40 per-process observations per driver for
+the 50-round result; trial numbers restart at zero in each file.
+
+A separate [interleaved control](layout-interleaved.jsonl) keeps all five connections open
+in one process and changes driver order for every key. It runs 20 consecutive windows,
+each with 20 warmups and 1,000 timed lookups per driver. All five run the same key
+before moving on. Each driver occupies each position 200 times per measured window.
+This checks the effect of shorter gaps between comparisons; the windows are not independent
+processes. Use the uninstrumented libraries and the existing benchmark environment:
+
+```sh
+bench/run.sh adbc --runs 40 --modes point --output layout-lookups.jsonl \
+  --baseline "$TREE_LIB" --baseline "$OLD_STANDALONE_LIB" --baseline "$OLD_TREE_LIB"
+(cd tests/live && docker compose up -d --wait)
+ADBC_DRIVER="$STANDALONE_LIB" tests/live/.cache/venv/bin/python bench/interleave.py \
+  --go "$GO_LIB" --tree "$TREE_LIB" --old-standalone "$OLD_STANDALONE_LIB" \
+  --old-tree "$OLD_TREE_LIB" --output layout-interleaved.jsonl
+(cd tests/live && docker compose down -v)
+```
+
 ### Measured revisions
 
-The driver entries in each file are listed here; `go` is always the same pinned upstream source.
+These earlier measurements use three drivers. In the table, `go` is always the same pinned upstream source.
 Trial numbers start at zero within a file and workload. Match by workload, connections
 and trial. Each timing or allocation observation is from a fresh client process.
 
@@ -95,8 +147,8 @@ and trial. Each timing or allocation observation is from a fresh client process.
 | --- | --- | --- | ---: |
 | [After integrating dev](in-tree-after-sync.jsonl) | [in-tree before allocation changes](https://github.com/RyanCallahan312/blood/tree/b814b438686d347b7eecd199d487f9428a734609) | — | 10 |
 | [First allocation comparison](allocations-before.jsonl) | in-tree before allocation changes | [standalone before allocation changes](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/65384d1242258ede7b5fb957c2323e4a8ff97de8) | 6 (point) |
-| [Final timings](read-timings.jsonl) | [in-tree](https://github.com/RyanCallahan312/blood/tree/635f410d0a83be413c8fff59b95ffe31d75195e0) | [standalone](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/6fc650927887731dded816aee3d1d0e5be738d9d) | 12 |
-| [Final allocations](read-allocations.jsonl) | standalone | in-tree | 6 |
+| [Three-driver timings](read-timings.jsonl) | [in-tree](https://github.com/RyanCallahan312/blood/tree/635f410d0a83be413c8fff59b95ffe31d75195e0) | [standalone](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/6fc650927887731dded816aee3d1d0e5be738d9d) | 12 |
+| [Three-driver allocations](read-allocations.jsonl) | standalone | in-tree | 6 |
 
 The timing log used `ADBC_DRIVER="$PR_LIB"` with the standalone timing library as
 `--baseline`, reversing the two Blood labels relative to the convenience command above.

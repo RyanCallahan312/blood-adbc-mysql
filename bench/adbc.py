@@ -154,16 +154,30 @@ def points(driver, go, counters=None):
             }
 
 
-def compare(args):
-    seed(PORT, args.rows)
+def order_for(drivers, trial):
+    order = list(drivers)
+    if len(order) > 2:
+        shift = (trial // 2) % len(order)
+        order = order[shift:] + order[:shift]
+    if trial % 2:
+        order.reverse()
+    return order
+
+
+def prepare_fixture(rows):
+    seed(PORT, rows)
     with official(PORT) as conn, conn.cursor() as cur:
         cur.execute("SHOW STATUS LIKE 'Caching_sha2_password_rsa_public_key'")
         KEY.write_text(cur.fetchone()[1])
         cur.execute("SELECT VERSION()")
         print("MySQL", cur.fetchone()[0], "PyArrow", pa.__version__)
+
+
+def compare(args):
+    prepare_fixture(args.rows)
     drivers = {"blood": LIB, "go": args.go}
-    if args.baseline:
-        drivers["base"] = args.baseline
+    for i, path in enumerate(args.baseline, start=1):
+        drivers["base" if i == 1 else f"base{i}"] = path
     if args.allocations:
         import counters
     with counters.trace() if args.allocations else nullcontext():
@@ -172,13 +186,7 @@ def compare(args):
         for n in [1] if mode == "point" else args.connections:
             samples = {k: [] for k in drivers}
             for trial in range(args.runs):
-                order = list(drivers)
-                if len(order) == 3:
-                    shift = (trial // 2) % 3
-                    order = order[shift:] + order[:shift]
-                if trial % 2:
-                    order.reverse()
-                for label in order:
+                for label in order_for(drivers, trial):
                     task = "--count" if args.allocations else "--one"
                     cmd = [sys.executable, __file__, task, label, drivers[label], mode, str(n), str(args.rows)]
                     x = json.loads(subprocess.check_output(cmd))
@@ -210,7 +218,7 @@ if __name__ == "__main__":
         parser.add_argument(
             "--allocations", action="store_true", help="count allocations with probe libraries; no timings"
         )
-        parser.add_argument("--baseline")
+        parser.add_argument("--baseline", action="append", default=[], help="additional Blood library (repeatable)")
         parser.add_argument("--rows", type=int, default=2_000_000)
         parser.add_argument("--runs", type=int, default=6)
         parser.add_argument(
