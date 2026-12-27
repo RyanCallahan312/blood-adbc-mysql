@@ -430,6 +430,19 @@ def test_null_type(cur):
     assert t.column(0).to_pylist() == [None, None] and t.column(1).to_pylist() == [1, 2]
 
 
+def test_streamed_parameters_keep_batch_order(cur):
+    cur.execute("CREATE TEMPORARY TABLE parts (id INT AUTO_INCREMENT PRIMARY KEY, v TEXT, b BLOB)")
+    values = ["first " * 12, None, "third", "fourth " * 10, ""]
+    binary = [b"a", b"b" * 80, b"", None, b"end"]
+    rows = pa.table({"v": values, "b": binary})
+    stmt = cur.adbc_statement
+    stmt.set_sql_query("INSERT INTO parts (v, b) VALUES (?, ?)")
+    stmt.bind_stream(rows.to_reader(max_chunksize=2).__arrow_c_stream__())
+    assert stmt.execute_update() == len(values)
+    cur.execute("SELECT v, b FROM parts ORDER BY id")
+    assert cur.fetchall() == list(zip(values, binary))
+
+
 def test_string_like_params(port):
     long = "héllo wörld, well past twelve bytes"
     with connect(port) as c, c.cursor() as k:
