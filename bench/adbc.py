@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 
 import pyarrow as pa
 
@@ -92,16 +92,23 @@ def read(driver, go, mode, lo, hi):
         return first, pa.Table.from_batches(batches) if batches else None
 
 
-def scan(driver, go, mode, conns, rows):
+def scan(driver, go, mode, conns, rows, counters=None):
+    if counters:
+        before = counters.snapshot()
     cpu = time.process_time()
     start = time.perf_counter()
     with ThreadPoolExecutor(conns) as pool:
-        parts = [pool.submit(read, driver, go, mode, i * rows // conns, (i + 1) * rows // conns) for i in range(conns)]
+        worker = (counters.worker, read) if counters else (read,)
+        parts = [
+            pool.submit(*worker, driver, go, mode, i * rows // conns, (i + 1) * rows // conns) for i in range(conns)
+        ]
         results = [part.result() for part in parts]
     if mode == "table":
         table = pa.concat_tables([r[1] for r in results])
         assert table.num_rows == rows
     elapsed = time.perf_counter() - start
+    if counters:
+        return counters.totals(before, results)
     return {
         "wall": elapsed,
         "cpu": time.process_time() - cpu,
@@ -110,15 +117,21 @@ def scan(driver, go, mode, conns, rows):
     }
 
 
-def points(driver, go):
+def points(driver, go, counters=None):
+    if counters:
+        opening = counters.snapshot()
     start = time.perf_counter()
     with connect(driver, go) as conn:
         open_ms = (time.perf_counter() - start) * 1000
+        if counters:
+            opened = counters.totals(opening, prefix="open_")
         with conn.cursor() as cur:
             configure(cur, go)
             timings = []
             for i in range(220):
                 if i == 20:
+                    if counters:
+                        before = counters.snapshot()
                     cpu = time.process_time()
                 start = time.perf_counter_ns()
                 cur.execute(SELECT + " WHERE id = ?", (i + 1,))
@@ -128,6 +141,8 @@ def points(driver, go):
                 if i >= 20:
                     timings.append(elapsed)
             cpu = time.process_time() - cpu
+            if counters:
+                return opened | counters.totals(before)
             timings.sort()
             return {
                 "open_ms": open_ms,
@@ -149,7 +164,10 @@ def compare(args):
     drivers = {"blood": LIB, "go": args.go}
     if args.baseline:
         drivers["base"] = args.baseline
-    verify(drivers, args.rows)
+    if args.allocations:
+        import counters
+    with counters.trace() if args.allocations else nullcontext():
+        verify(drivers, args.rows)
     for mode in args.modes:
         for n in [1] if mode == "point" else args.connections:
             samples = {k: [] for k in drivers}
@@ -161,7 +179,8 @@ def compare(args):
                 if trial % 2:
                     order.reverse()
                 for label in order:
-                    cmd = [sys.executable, __file__, "--one", label, drivers[label], mode, str(n), str(args.rows)]
+                    task = "--count" if args.allocations else "--one"
+                    cmd = [sys.executable, __file__, task, label, drivers[label], mode, str(n), str(args.rows)]
                     x = json.loads(subprocess.check_output(cmd))
                     samples[label].append(x)
                     if args.output:
@@ -175,16 +194,22 @@ def compare(args):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--one"]:
+    if sys.argv[1:2] in (["--one"], ["--count"]):
         name, path, mode, count, size = sys.argv[2:]
-        print(
-            json.dumps(
-                points(path, name == "go") if mode == "point" else scan(path, name == "go", mode, int(count), int(size))
-            )
-        )
+        go = name == "go"
+        counting = sys.argv[1] == "--count"
+        if counting:
+            import counters
+        with counters.trace() if counting else nullcontext() as log:
+            probe = counters.Counters(path, go, log) if counting else None
+            result = points(path, go, probe) if mode == "point" else scan(path, go, mode, int(count), int(size), probe)
+        print(json.dumps(result))
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--go", required=True)
+        parser.add_argument(
+            "--allocations", action="store_true", help="count allocations with probe libraries; no timings"
+        )
         parser.add_argument("--baseline")
         parser.add_argument("--rows", type=int, default=2_000_000)
         parser.add_argument("--runs", type=int, default=6)

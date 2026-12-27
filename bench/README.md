@@ -4,10 +4,11 @@ From the repository root, with Blood 0.0.24, Docker Compose, Git, Go 1.27.5, a C
 OpenSSL (for test certificates) and uv:
 
 ```sh
-bench/run.sh adbc --runs 10 --output results.jsonl
+bench/run.sh adbc --runs 12 --output timing.jsonl
+bench/run.sh allocations --runs 6 --output counts.jsonl
 ```
 
-The runner builds both shared libraries, starts a disposable MySQL 8.4.10 fixture on loopback
+Each command builds both shared libraries, starts a disposable MySQL 8.4.10 fixture on loopback
 and removes it on exit. The Go comparator is the [ADBC Driver Foundry MySQL driver, go/v0.9.0](https://github.com/adbc-drivers/mysql/tree/daa1ac20d1708b24d892051a032671e3d379fb39/go).
 The run checks the checkout and builds its driver entry point with `-tags driverlib -buildmode=c-shared`.
 Go is needed only for this comparison. `bench/run.sh` without the `adbc` argument runs the separate
@@ -33,11 +34,78 @@ ConnectorX comparison.
 - Use `--modes point stream`, `--connections 1 8` or `--rows 200000` for a shorter run. Treat
   parallel timings as end-to-end results: all clients share the database and the host.
 
-See [decisions and measurements](../pkg/mysql_adbc/DECISIONS.md#speed) and [the 140 standalone observations](mysql-8.4.10-arm64.jsonl).
+See [results](../pkg/mysql_adbc/DECISIONS.md#speed) · [timings](read-timings.jsonl) · [allocation counts](read-allocations.jsonl).
+
+## Allocation measurements
+
+`bench/run.sh allocations` builds **separate probes** from Git HEAD and the pinned Go commit in temporary copies.
+Commit changes before profiling them. The command keeps the probes under `build/probes/`.
+Never time these binaries: the Blood probe writes one size per direct allocation to redirected
+stdout, and the Go probe reads runtime statistics and increments atomic counters. Neither probe
+is part of a normal driver build. The probe run repeats the full Arrow equality check.
+
+- Both snapshots start with the driver library already loaded. They measure connection open,
+  200 lookups after 20 warmups, or one complete partitioned scan including connection setup
+  and close. As for timings, the table stays live through the end of the scan.
+- `heap_allocations` and `heap_bytes` are deltas of Blood's `std.perf.heap_allocs()` and
+  `heap_bytes()` on each synchronous caller thread, or Go's `runtime.MemStats.Mallocs` and
+  `TotalAlloc` across the driver's Go runtime, including its background goroutines.
+- `native_allocations` and `native_bytes` add the explicit C heap requests those counters
+  miss: Blood's Arrow C allocator, and Go's driver entry point, Arrow C Data exports and
+  Arrow mallocator (`malloc`, `calloc`, `CString` and `CBytes`). The probes do not count
+  Python, PyArrow, the driver manager, OS allocations or internal libc bookkeeping.
+- `allocations` and `allocated_bytes` sum the respective counters per observation, **before**
+  taking medians. The `open_` fields in the point workload are separate. Runtimes account
+  differently for size classes, reuse and small objects. Compare these as driver allocation
+  activity, not system malloc counts or peak live bytes. For process memory use the unmodified
+  libraries' peak RSS.
+
+### Reproduce both builds together
+
+For a three-driver comparison, use this standalone checkout and the in-tree revision below.
+Build the in-tree library with the development Blood compiler on your PATH:
+
+```sh
+(cd "$TREE" && blood build adbc.cabi --emit cdylib -o "$PR_LIB")
+tests/live/.cache/venv/bin/python bench/probes.py blood "$TREE" "$PROBE_DIR"
+```
+
+Here `TREE` is the in-tree checkout; `PR_LIB` and `PROBE_DIR` are absolute output paths.
+Use the virtual environment from a previous standalone run. With Blood 0.0.24 back on
+your PATH, run from the standalone checkout (use `.so` on Linux):
+
+```sh
+bench/run.sh adbc --runs 12 --baseline "$PR_LIB" --output timing.jsonl
+bench/run.sh allocations --runs 6 --baseline "$PROBE_DIR/libadbc_driver_mysql.dylib" --output counts.jsonl
+```
+
+Use the standalone harness in this checkout even when profiling an earlier Blood revision.
+For the allocation baseline, pass the desired checkout to `bench/probes.py` and use its library
+with `bench/adbc.py --allocations`, in place of the release libraries in the example below.
+With three drivers, the harness rotates the order as well as reversing it, so each driver
+occupies each position equally often every six rounds.
+
+### Measured revisions
+
+The driver entries in each file are listed here; `go` is always the same pinned upstream source.
+Trial numbers start at zero within a file and workload. Match by workload, connections
+and trial. Each timing or allocation observation is from a fresh client process.
+
+| Raw observations | `blood` | `base` | Rounds |
+| --- | --- | --- | ---: |
+| [After integrating dev](in-tree-after-sync.jsonl) | [in-tree before allocation changes](https://github.com/RyanCallahan312/blood/tree/b814b438686d347b7eecd199d487f9428a734609) | — | 10 |
+| [First allocation comparison](allocations-before.jsonl) | in-tree before allocation changes | [standalone before allocation changes](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/65384d1242258ede7b5fb957c2323e4a8ff97de8) | 6 (point) |
+| [Final timings](read-timings.jsonl) | [in-tree](https://github.com/RyanCallahan312/blood/tree/635f410d0a83be413c8fff59b95ffe31d75195e0) | [standalone](https://github.com/RyanCallahan312/blood-adbc-mysql/tree/6fc650927887731dded816aee3d1d0e5be738d9d) | 12 |
+| [Final allocations](read-allocations.jsonl) | standalone | in-tree | 6 |
+
+The timing log used `ADBC_DRIVER="$PR_LIB"` with the standalone timing library as
+`--baseline`, reversing the two Blood labels relative to the convenience command above.
+The three-driver rotation covers all six possible orders. The in-tree library used the
+development compiler built from [d6681ea4b](https://github.com/RyanCallahan312/blood/tree/d6681ea4b661cb52d3d67b20bc081cf01a284d91).
 
 ## Other measurements
 
-The logs here all use the same fixture and harness. The word `base` identifies the third
+These older logs use the same fixture and read workloads. The word `base` identifies the third
 library passed to `--baseline`. Each file starts its own trial numbering at zero.
 
 | Observations | Blood | Third library | Rounds |
@@ -61,6 +129,5 @@ tests/live/.cache/venv/bin/python bench/adbc.py --go "$GO_LIB" --runs 24 \
 (cd tests/live && docker compose down -v)
 ```
 
-Pool all 30
-in-tree and Go eight-connection table observations per driver to reproduce the reported median;
+Pool all 30 in-tree and Go eight-connection table observations per driver to reproduce the reported median;
 the control file's `base` observations are separate.

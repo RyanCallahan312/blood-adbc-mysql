@@ -101,18 +101,20 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 
 ### Against the Go ADBC driver
 
-In ten alternating trials on MySQL 8.4.10, this checkout read the same two million rows
-**1.14–1.73× as fast** as the ADBC Driver Foundry MySQL driver (Go v0.9.0), using **83–89% less
-client CPU** and **26–55% less peak memory**. That covers both streaming and retaining the table
-on 1, 8 and 32 connections. Blood finished 58 of 60 paired scans faster. Median lookup latency
-was 273 µs against 651 µs. These changes came after v0.3.0.
+In 12 rotating trials per workload on MySQL 8.4.10, the standalone driver read two million
+rows **1.18–1.89× as fast** as ADBC Driver Foundry MySQL (Go v0.9.0), with **84–89% less
+client CPU** and **26–54% less peak RSS**. That covers streaming and retaining the table on
+1, 8 and 32 connections. Blood finished 72 of 72 paired scans faster. Median lookup latency
+was 276 µs versus 644 µs. In six separate probe trials, opening a connection took
+35 allocations versus 154. These changes came after v0.3.0.
 
-Both used the ADBC driver manager, plain TCP and 10,000-row batches on an 18-core arm64 Mac.
-The benchmark checked all 13 columns for equal Arrow types and values before timing.
-[Results and method](pkg/mysql_adbc/DECISIONS.md#speed) · [Run it](bench/README.md) · [Raw trials](bench/mysql-8.4.10-arm64.jsonl)
+The standalone, in-tree and Go builds used the ADBC driver manager, plain TCP and 10,000-row batches on an 18-core
+arm64 Mac. The benchmark checked all 13 columns for equal Arrow types and values before timing.
+[Results including the in-tree build](pkg/mysql_adbc/DECISIONS.md#speed) · [Method](bench/README.md) · [Timings](bench/read-timings.jsonl) · [Allocations](bench/read-allocations.jsonl)
 
 ```sh
-bench/run.sh adbc --runs 10 --output results.jsonl
+bench/run.sh adbc --runs 12 --output timing.jsonl
+bench/run.sh allocations --runs 6 --output counts.jsonl
 ```
 
 ### Against ConnectorX
