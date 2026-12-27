@@ -101,20 +101,28 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 
 ### Against the Go ADBC driver
 
-In 12 rotating trials per workload on MySQL 8.4.10, the standalone driver read two million
-rows **1.18–1.89× as fast** as ADBC Driver Foundry MySQL (Go v0.9.0), with **84–89% less
-client CPU** and **26–54% less peak RSS**. That covers streaming and retaining the table on
-1, 8 and 32 connections. Blood finished 72 of 72 paired scans faster. Median lookup latency
-was 276 µs versus 644 µs. In six separate probe trials, opening a connection took
-35 allocations versus 154. These changes came after v0.3.0.
+The standalone driver made **3,878 allocation requests** on a two-million-row stream,
+down from 9,502. Opening a connection took 22 requests (9,515 bytes); 200 indexed lookups
+took 9,220, down from 17,620. Scan CPU fell **19–23%** from the previous build. Wall time was
+mixed: 34 of 60 paired scans finished sooner.
 
-The standalone, in-tree and Go builds used the ADBC driver manager, plain TCP and 10,000-row batches on an 18-core
-arm64 Mac. The benchmark checked all 13 columns for equal Arrow types and values before timing.
-[Results including the in-tree build](pkg/mysql_adbc/DECISIONS.md#speed) · [Method](bench/README.md) · [Timings](bench/read-timings.jsonl) · [Allocations](bench/read-allocations.jsonl)
+Against ADBC Driver Foundry MySQL (Go v0.9.0), median throughput was **1.15–1.79×**
+with **87–91% less client CPU** and **26–54% less peak RSS**. Blood finished 60 of 60
+paired scans faster. Across 50 fresh-process trials, median lookup latency was
+275 µs versus 705 µs. Compared with the previous standalone driver, p99 rose from
+1,193 to 1,472 µs. A separate interleaved check did not reproduce that increase.
+
+These are changes after v0.3.0. Ten rotating scan rounds and four separate allocation
+rounds compared both current and previous Blood builds with Go. All five returned matching
+Arrow types, values and nulls for 13 columns over two million synthetic rows. MySQL 8.4.10
+ran on an 18-core arm64 Mac over plain TCP, with 10,000-row batches, streaming and retaining
+the table on 1, 8 and 32 connections. Allocation counters are runtime-specific.
+
+[Full results](pkg/mysql_adbc/DECISIONS.md#speed) · [Method](bench/README.md) · [Timings](bench/layout-timings.jsonl) · [Allocations](bench/layout-allocations.jsonl)
 
 ```sh
-bench/run.sh adbc --runs 12 --output timing.jsonl
-bench/run.sh allocations --runs 6 --output counts.jsonl
+bench/run.sh adbc --runs 10 --output timing.jsonl
+bench/run.sh allocations --runs 4 --output counts.jsonl
 ```
 
 ### Against ConnectorX
