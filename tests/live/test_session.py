@@ -623,6 +623,86 @@ def test_unix_socket(port, unix_uri):
         assert gone(port, "uds1")
 
 
+@pytest.fixture
+def native_users(port):
+    """Accounts with the older plugin, as (user, password)."""
+    users = [("native", "synthetic"), ("nativelong", "pässword " * 20), ("nativeempty", "")]
+    r = official(port, autocommit=True)
+    k = r.cursor()
+    for user, pw in users:
+        k.execute(f"DROP USER IF EXISTS {user}")
+        k.execute(f"CREATE USER {user} IDENTIFIED WITH mysql_native_password BY %s", (pw,))
+        k.execute(f"GRANT SELECT ON fixture.* TO {user}")
+    yield users
+    for user, _ in users:
+        k.execute(f"DROP USER {user}")
+    r.close()
+
+
+def test_native_password(port, native_users, unix_uri):
+    """The older plugin works where the connection is private, and never over plain TCP."""
+    from urllib.parse import quote
+
+    def go(user, pw, q):
+        return dbapi.connect(
+            driver=LIB, db_kwargs=dict(uri=f"mysql://{user}:{quote(pw)}@localhost:{port}/fixture?{q}"), autocommit=True
+        )
+
+    tls = f"tls_ca_file={CA}"
+    unix = f"tls=disabled&socket={quote(unix_uri, safe='')}"
+    for user, pw in native_users:
+        for q in (tls, tls + "&compression=zlib", tls + "&compression=zstd", unix):
+            with go(user, pw, q) as c, c.cursor() as k:
+                k.execute("SELECT CURRENT_USER(), REPEAT('x', 100000)")
+                assert k.fetchone() == (f"{user}@%", "x" * 100000)
+        for q in (tls, unix):
+            with pytest.raises(E, match="1045"):
+                go(user, pw + "x", q)
+        with pytest.raises(E, match="only used over TLS or a Unix socket"):
+            go(user, pw, "tls=disabled")
+
+
+@pytest.mark.parametrize("ask", [b"\x01\x04", b"\x01\x03", b"\x01\x02"])
+def test_native_password_is_never_followed_by_the_password(ask):
+    """A server that switches to the older plugin gets its proof, and nothing it asks for next."""
+    import tempfile
+    from urllib.parse import quote
+
+    greeting = bytes.fromhex(
+        "0a382e342e3130001b000000522b7632097d2c5100ffffff0200ffdf15000000000000000000000f29236351211056036e0c4400"
+        "63616368696e675f736861325f70617373776f726400"
+    )
+    path = tempfile.mktemp(prefix="bl", suffix=".sock", dir="/tmp")
+    got = []
+
+    def packet(c):
+        head = c.recv(4, socket.MSG_WAITALL)
+        return c.recv(int.from_bytes(head[:3], "little"), socket.MSG_WAITALL)
+
+    def serve():
+        c, _ = l.accept()
+        with c:
+            c.settimeout(5)
+            for sequence, payload in ((0, greeting), (2, b"\xfemysql_native_password\0" + b"s" * 20 + b"\0")):
+                c.sendall(len(payload).to_bytes(3, "little") + bytes([sequence]) + payload)
+                got.append(packet(c))
+            c.sendall(len(ask).to_bytes(3, "little") + bytes([4]) + ask)
+            got.append(c.recv(1000))
+
+    with socket.socket(socket.AF_UNIX) as l:
+        l.bind(path)
+        try:
+            l.listen(1)
+            t = threading.Thread(target=serve)
+            t.start()
+            with pytest.raises(E, match="unknown reply while authenticating"):
+                dbapi.connect(driver=LIB, db_kwargs=dict(uri=f"mysql://u:synthetic@localhost/?tls=disabled&socket={quote(path, safe='')}"))
+            t.join(10)
+        finally:
+            os.unlink(path)
+    assert len(got[1]) == 20 and got[2] == b""
+
+
 def test_cancel_update_sleep(port):
     with connect(port) as c, c.cursor() as q:
         q.adbc_statement.set_sql_query("SELECT SLEEP(20), 'slp2'")

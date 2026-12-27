@@ -40,7 +40,12 @@ for a Unix socket. Percent-escape reserved characters.
 | `max_packet_bytes` | 1 GiB | The largest row accepted. |
 | `expose_server_messages` | `false` | Adds MySQL's own error text, which can quote SQL and names. |
 
-Only `caching_sha2_password` is supported. A password is never sent in clear over TCP: when the
+Accounts can use `caching_sha2_password` or the older `mysql_native_password`, which MySQL 8.4 turns
+off by default and 9.0 removes. The older one rests on SHA-1, which is quick to guess against, so the
+driver only answers it over TLS or a Unix socket. After that it sends nothing else until the server
+accepts or refuses.
+
+A password is never sent in clear over TCP: when a `caching_sha2_password`
 server wants full authentication without TLS, `server_public_key_file` is needed, and without it the
 connection fails. That encryption uses `tls.rsa_modpow`, which is not constant-time; TLS avoids it.
 

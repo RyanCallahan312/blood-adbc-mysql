@@ -1,7 +1,8 @@
-/// `caching_sha2_password`, the default since MySQL 8.0.
+/// `caching_sha2_password`, the default since MySQL 8.0, and `mysql_native_password`, the one before it.
 namespace mysql_adbc
 
 priv const CACHING_SHA2: str = "caching_sha2_password"
+priv const NATIVE: str = "mysql_native_password"
 priv const FAST_AUTH_OK: u8 = 0x03
 priv const FULL_AUTH: u8 = 0x04
 
@@ -17,6 +18,25 @@ priv fn push_sha2_proof(mut out: std.bytes.Bytes, password: str, scramble: [u8])
     h.update(scramble)
     let mix: [u8; 32] = h.finish()
     for i in 0..32u64 { out.push_byte(stage1[i] ^ mix[i]) }
+}
+
+/// The older proof: SHA1(password) xor SHA1(scramble + SHA1(SHA1(password))). Empty for an empty
+/// password. SHA-1 is quick to guess against, so this goes only where nobody else can read it.
+priv fn push_native_proof(mut out: std.bytes.Bytes, password: str, scramble: [u8]) {
+    if password.len() == 0 { return }
+    let stage1: [u8; 20] = sha1(password, "")
+    defer std.mem.volatile_zero(mut stage1)
+    let stage2: [u8; 20] = sha1(stage1, "")
+    defer std.mem.volatile_zero(mut stage2) // What the server stores.
+    let mix: [u8; 20] = sha1(scramble, stage2)
+    for i in 0..20u64 { out.push_byte(stage1[i] ^ mix[i]) }
+}
+
+priv fn sha1(a: [u8], b: [u8]) -> [u8; 20] {
+    let h = std.crypto.Sha1.new()
+    h.update(a)
+    h.update(b)
+    h.finish()
 }
 
 /// The NUL-terminated password xored with the repeating scramble, then RSA-OAEP encrypted: what

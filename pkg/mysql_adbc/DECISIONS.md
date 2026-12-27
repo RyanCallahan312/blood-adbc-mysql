@@ -11,6 +11,14 @@ Status: normative for `pkg/mysql_adbc`, `pkg/adbc` and `pkg/arrow_cabi`. Evidenc
 | Is there RSA for full `caching_sha2_password`? | Not in `std.crypto`. `tls.rsa_modpow` is exported, so `oaep.blood` adds the padding and reads the key. |
 | Can the binary protocol give `FLOAT` the value MySQL prints? | Yes. See below. |
 
+## The older password plugin needs a private connection
+
+The driver always offers `caching_sha2_password`. A server whose account uses `mysql_native_password`
+asks to switch, and so can anyone posing as a server. Its proof is a few SHA-1 hashes of the password and
+the scramble, so whoever sees both can test guesses offline. So the driver answers only
+over TLS or a Unix socket, and fails if the server then asks for more: `caching_sha2_password`'s request
+for the password itself must not follow.
+
 ## Values come over the binary protocol
 
 Text loses bits. On 200,000 rows, the text of a `DOUBLE` differs from its binary value whenever the

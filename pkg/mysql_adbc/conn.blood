@@ -115,6 +115,7 @@ priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql_
     let scramble: [u8; 20] = g.scramble
     let reply = std.bytes.Bytes.new()
     defer reply.zeroize()
+    let native = false
     push_handshake_response(mut reply, capabilities, c.config, scramble)
     send_reply(mut c, reply.view_of(), doing)?
     while true {
@@ -135,11 +136,20 @@ priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql_
             let b: [u8] = inbox_view(c.inbox, at)
             let r = Reader { at: 1 }
             let plugin: str = text(read_until_nul(mut r, b)?)
-            if plugin != CACHING_SHA2 { fail .Unsupported("this account's authentication plugin; only caching_sha2_password works") }
+            native = plugin == NATIVE
+            if !native && plugin != CACHING_SHA2 {
+                fail .Unsupported("this account's authentication plugin; only caching_sha2_password and mysql_native_password work")
+            }
+            if native && !is_private(c.config) {
+                fail .Auth("mysql_native_password is only used over TLS or a Unix socket")
+            }
             if b.len() - r.at < 20 { fail .Protocol("the scramble is too short") }
             let _ = std.slice.copy_bytes(mut scramble, b[r.at..r.at + 20])
-            push_sha2_proof(mut reply, c.config.password, scramble)
+            if native { push_native_proof(mut reply, c.config.password, scramble) } else { push_sha2_proof(mut reply, c.config.password, scramble) }
             send_reply(mut c, reply.view_of(), doing)?
+        } else if native {
+            // The proof is all there is to it: nothing may ask for the password itself.
+            fail .Protocol("an unknown reply while authenticating")
         } else if head == HEAD_AUTH_MORE && second == FULL_AUTH {
             full_auth(mut c, mut reply, scramble)?
             send_reply(mut c, reply.view_of(), doing)?
@@ -153,10 +163,13 @@ priv fn authenticate(mut c: Conn, capabilities: u32, g: Greeting) needs { mysql_
     }
 }
 
+/// Whether nobody between here and the server can read what is sent.
+priv fn is_private(c: Config) -> bool { c.tls is .Required || c.socket.len() > 0 }
+
 /// The password itself goes out only where nobody can read it: under TLS, over a Unix socket, or
 /// encrypted to a key the caller already trusts.
 priv fn full_auth(mut c: Conn, mut reply: std.bytes.Bytes, scramble: [u8]) needs { mysql_adbc.Host } fails { Error } {
-    if c.config.tls is .Required || c.config.socket.len() > 0 {
+    if is_private(c.config) {
         reply.push_str(c.config.password)
         reply.push_byte(0)
         return

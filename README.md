@@ -16,7 +16,7 @@ There is no libmysqlclient, no OpenSSL and no C or Rust shim. It builds with unm
 
 | Package | What it is |
 | --- | --- |
-| [`pkg/mysql_adbc`](pkg/mysql_adbc/README.md) | MySQL's protocol, decoded straight into Arrow: TLS, `caching_sha2_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
+| [`pkg/mysql_adbc`](pkg/mysql_adbc/README.md) | MySQL's protocol, decoded straight into Arrow: TLS, `caching_sha2_password` and `mysql_native_password`, compression, bound parameters, timeouts and cancellation. No FFI and no `std.Unsafe`. |
 | [`pkg/adbc`](pkg/adbc/README.md) | ADBC's vocabulary (`adbc`), the MySQL driver (`adbc.mysql`), and the C ABI (`adbc.cabi`). |
 | [`pkg/arrow_cabi`](pkg/arrow_cabi/README.md) | The Arrow C data and stream interfaces for any Blood library, ADBC or not. It and `adbc.cabi` are the only packages that hold `std.Unsafe`. |
 

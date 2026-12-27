@@ -1,4 +1,4 @@
-/// Known answer computed with Python's `pow` and `hashlib` for a key generated for this test.
+/// Known answers computed with Python's `pow` and `hashlib`, for a key generated for this test.
 namespace mysql_adbc
 
 priv const OAEP_KEY: str = """
@@ -35,4 +35,17 @@ test "a public key cut short anywhere is refused" {
     let .Some(der) = public_key_der(OAEP_KEY) else { assert false; return }
     assert rsa_key_of(der) is .Some(_)
     for n in 0..der.len() { assert rsa_key_of(der[0..n]) is .None }
+}
+
+test "the older proof matches an independent implementation, and an empty password has none" {
+    let scramble: [u8; 20] = [0; 20]
+    for i in 0..20u64 { scramble[i] = (i + 1).to_u8() }
+    let proof = std.bytes.Bytes.new()
+    push_native_proof(mut proof, "synthetic secret", scramble)
+    let hex = std.bytes.Bytes.new()
+    for b in proof.view_of() { hex.push_hex(b.to_u64(), 2, std.enc.Case.Lower) }
+    assert hex.to_str()? == "56d52f0d57cf278376661105d6c215e636eb2de3"
+    proof.clear()
+    push_native_proof(mut proof, "", scramble)
+    assert proof.len() == 0
 }
