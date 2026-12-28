@@ -281,8 +281,21 @@ priv fn link_close(move l: Link) needs { std.sys.Net, std.sys.Poll } {
     }
 }
 
+/// The name the server's certificate must carry.
+priv fn certified_name(c: Config) -> str { if c.tls_server_name.len() > 0 { c.tls_server_name.clone() } else { c.host.clone() } }
+
+/// Whether this is an RDS or Aurora endpoint, whose certificate comes from Amazon's own authorities
+/// for them. RDS Proxy's comes from a public one, and other partitions have different authorities.
+priv fn is_rds(name: str) -> bool {
+    let lower: str = std.text.ascii_lower_str(name)
+    lower.ends_with(".rds.amazonaws.com") && !lower.contains(".proxy-")
+}
+
 priv fn trusted_roots(c: Config) -> tls.TrustStore needs { std.sys.Fs, std.sys.TlsRoots } fails { Error } {
     if c.tls_ca_file.len() == 0 {
+        if is_rds(certified_name(c)) {
+            return try { tls.TrustStore.from_pem(RDS_ROOTS)? } catch { _ => fail .Tls("the built-in RDS roots could not be read") }
+        }
         return try { tls.TrustStore.system()? } catch { _ => fail .Tls("the system's trusted roots could not be read") }
     }
     let pem: Vec<u8> = try { std.sys.Fs.read(c.tls_ca_file)? } catch { e => fail .Config("tls_ca_file could not be read (${e.kind})") }
@@ -312,8 +325,7 @@ priv fn secure(move l: Link, c: Config, deadline: u64) -> Link needs { mysql_adb
 }
 
 priv fn tls_setup(c: Config) -> (tls.ClientConfig, [u8; 32]) needs { mysql_adbc.Host } fails { Error } {
-    let name: str = if c.tls_server_name.len() > 0 { c.tls_server_name.clone() } else { c.host.clone() }
-    let server_name: tls.ServerName = try { tls.ServerName.parse(name)? } catch { _ => fail .Config("the TLS server name is not a valid host name") }
+    let server_name: tls.ServerName = try { tls.ServerName.parse(certified_name(c))? } catch { _ => fail .Config("the TLS server name is not a valid host name") }
     let roots: tls.TrustStore = trusted_roots(c)?
     let random: Vec<u8> = try { std.sys.Random.bytes(32)? } catch { _ => fail .Tls("no randomness for the handshake") }
     let seed: [u8; 32] = [0; 32]

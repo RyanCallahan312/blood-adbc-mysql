@@ -30,3 +30,18 @@ test "a bad URI fails without quoting itself" {
     assert !std.text.contains(std.text.show(Config { user: "u", password: "hunter2", host: "secret.example" }), "hunter2")
     assert !std.text.contains(std.text.show(Config { user: "u", password: "hunter2", host: "secret.example" }), "secret.example")
 }
+
+test "every built-in RDS root is usable" {
+    let roots = tls.TrustStore.from_pem(RDS_ROOTS)?
+    assert roots.len() == RDS_ROOT_COUNT && roots.skipped() == 0 && RDS_ROOT_COUNT > 100
+}
+
+test "only RDS and Aurora endpoints use the built-in roots" {
+    for name in ["db.abc123.us-east-1.rds.amazonaws.com", "DB.cluster-ro-abc123.us-west-2.RDS.amazonaws.com"] { assert is_rds(name) }
+    for name in [
+        "db.example", "rds.amazonaws.com", "db.rds.amazonaws.com.example", "db.xrds.amazonaws.com", "127.0.0.1",
+        "pool.proxy-abc123.us-east-1.rds.amazonaws.com", "db.abc123.cn-north-1.rds.amazonaws.com.cn",
+    ] { assert !is_rds(name) }
+    let c = Config { user: "u", host: "10.0.0.1", tls_server_name: "db.abc123.us-east-1.rds.amazonaws.com" }
+    assert is_rds(certified_name(c))
+}

@@ -31,7 +31,7 @@ for a Unix socket. Percent-escape reserved characters.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `tls` | `required`, or `disabled` for `@(/path)` | `required` always checks the certificate chain and the host name. There is no unverified mode and no fallback to plaintext. |
-| `tls_ca_file` | system roots | PEM trust anchors. |
+| `tls_ca_file` | system roots | PEM trust anchors. RDS and Aurora endpoints (`*.rds.amazonaws.com`) need none: the driver has [Amazon's roots for them](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) built in. |
 | `tls_server_name` | the host | The name the certificate must carry. |
 | `socket` | | A Unix socket path. Unlike `@(/path)`, it leaves `tls` as it is. |
 | `compression` | `none` | `zlib` or `zstd`. |

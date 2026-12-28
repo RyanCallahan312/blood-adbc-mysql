@@ -44,6 +44,10 @@ py=$here/.cache/venv/bin/python
 step "sessions and values"
 "$py" -m pytest -q test_values.py test_session.py test_objects.py
 
+step "the roots built in for RDS"
+./rds.sh "$here/.cache/rds.$ext"
+RDS_DRIVER=$here/.cache/rds.$ext "$py" -m pytest -q test_rds.py
+
 step "a driver that fails on purpose"
 ./trap.sh "$here/.cache/trap.$ext"
 ADBC_DRIVER=$here/.cache/trap.$ext "$py" -m pytest -q test_trap.py

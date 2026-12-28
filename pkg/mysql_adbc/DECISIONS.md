@@ -11,6 +11,16 @@ Status: normative for `pkg/mysql_adbc`, `pkg/adbc` and `pkg/arrow_cabi`. Evidenc
 | Is there RSA for full `caching_sha2_password`? | Not in `std.crypto`. `tls.rsa_modpow` is exported, so `oaep.blood` adds the padding and reads the key. |
 | Can the binary protocol give `FLOAT` the value MySQL prints? | Yes. See below. |
 
+## Amazon's RDS roots are built in
+
+RDS and Aurora certificates come from private authorities that no system trusts, and they name only
+`*.rds.amazonaws.com`. So the driver uses Amazon's published bundle when it expects such a name and has no
+`tls_ca_file`, and only that bundle. It is never used for another name. RDS Proxy's certificates
+come from a public authority, so those endpoints keep the system's roots. A host reached through another
+DNS name needs `tls_server_name` set to its endpoint.
+
+`tools/rds_roots.sh` refreshes the bundle, which a new region or authority needs.
+
 ## The older password plugin needs a private connection
 
 The driver always offers `caching_sha2_password`. A server whose account uses `mysql_native_password`
