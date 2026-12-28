@@ -52,7 +52,7 @@ TLS packages read certificates and use the network:
 deps: [
     Dep {
         name: "mysql_adbc"
-        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.3.0", path: "pkg/mysql_adbc" }
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.4.0", path: "pkg/mysql_adbc" }
         caps: [.Clock, .Fs, .Net, .Random]
     }
 ]
@@ -77,7 +77,7 @@ even with FFI approval. To reuse just the Arrow C interfaces, [add them as a loc
 
 ## Does it work?
 
-With Blood 0.0.25, all 76 Blood tests passed on macOS and Linux arm64. The live suite ran on
+With Blood 0.0.25, all 79 Blood tests passed on macOS and Linux arm64. The live suite ran on
 macOS arm64 against MySQL 8.0.32 and 8.4.10. Two conformance cases still fail.
 Run the Blood tests and the live suite with:
 
@@ -91,6 +91,7 @@ tests/live/run.sh 8.4.10   # needs blood, clang, docker, openssl and uv
 | Whole connections against a scripted server, in Blood | Errors, cancels, deadlines and early finishes leave the session in the right state. |
 | Every column type, 3,000 rows, plain and compressed | Values match Oracle's Connector/Python. `DOUBLE` matches bit for bit. |
 | Connections cut or stalled partway | A result cut short is always an error, never a short answer. |
+| RDS and Aurora trust roots | Built-in roots apply only to RDS names. Hostname checks and explicit CA files still apply. |
 | 400 cancels at random moments | Each one stops its query on the server, or says that it came too early. |
 | 2,000 releases of a connection racing its open stream, from C | No crash and no leaked descriptor. |
 | Unloading the library while a thread that used it is alive | No crash when that thread ends. |

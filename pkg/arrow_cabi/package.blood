@@ -2,7 +2,7 @@
 /// to C or take it from C. Export lends a batch's buffers without copying them. Import copies.
 Package {
     name: "arrow_cabi"
-    version: "0.3.0"
+    version: "0.4.0"
     src: "."
     ffi: Ffi {
         symbols: ["malloc", "free", "memcpy", "memmove", "arrow_c_*", "@indirect"]

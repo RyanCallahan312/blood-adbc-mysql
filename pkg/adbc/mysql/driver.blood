@@ -252,7 +252,7 @@ pub fn Connection.next(mut c: Connection) -> Option<arrow.RecordBatch> needs { m
 }
 
 pub const DRIVER_NAME: str = "Blood ADBC driver for MySQL"
-pub const DRIVER_VERSION: str = "0.3.0"
+pub const DRIVER_VERSION: str = "0.4.0"
 
 /// Names and versions, by `adbc.INFO_*` code.
 pub fn Connection.info(c: Connection) -> Vec<(u32, str)> {

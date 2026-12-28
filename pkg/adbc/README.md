@@ -18,7 +18,7 @@ The grants let the driver connect and read certificates through its dependencies
 deps: [
     Dep {
         name: "adbc.mysql"
-        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.3.0", path: "pkg/adbc/mysql" }
+        source: .Git { url: "https://github.com/RyanCallahan312/blood-adbc-mysql.git", tag: "v0.4.0", path: "pkg/adbc/mysql" }
         caps: [.Clock, .Fs, .Net, .Random]
     }
 ]

@@ -2,7 +2,7 @@
 /// structs C allocates for ADBC. Its Arrow dependency handles the Arrow C interfaces.
 Package {
     name: "adbc.cabi"
-    version: "0.3.0"
+    version: "0.4.0"
     src: "."
     ffi: Ffi {
         symbols: ["dladdr", "dlopen", "Adbc*", "adbc_blood_*"]
